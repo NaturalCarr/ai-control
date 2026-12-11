@@ -26,9 +26,9 @@ Model weights are deliberately excluded from Git. Download them separately and u
 
 ## Requirements
 
-- Windows 10 or 11
-- WSL2 with a Linux distribution
-- .NET Framework 4.x compiler (`csc.exe`), included with a normal Windows installation
+- Windows 10 or 11 (64-bit) with .NET Framework 4.8
+- WSL2 with an installed Linux distribution. The Windows release requires WSL2 for llama-swap, Open WebUI, MCP, and OpenCode.
+- The .NET Framework C# compiler (`csc.exe`) if you're building from source. The release EXE is already built.
 - A working llama.cpp build with `llama-server`
 - llama-swap
 - Python 3.11 or newer for Open WebUI and the helper scripts
