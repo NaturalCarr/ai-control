@@ -179,7 +179,8 @@ public class AIControlForm : Form
         btnAll.Click       += (s, e) => { DoStart("swap"); DoStart("web"); DoStart("comfy"); DoStart("mcp"); };
         btnStop.Click      += (s, e) => StopAllServices();
         var stopMenu = new ContextMenuStrip();
-        stopMenu.Items.Add("Stop -> Exit", null, (s, e) => StopAndExit());
+        stopMenu.Items.Add("Stop All & Exit Manager", null, (s, e) => StopAndExit());
+        stopMenu.Items.Add("Stop All, Exit Manager + WSL", null, (s, e) => CheckBeforeWslShutdown());
         btnStop.ContextMenuStrip = stopMenu;
         btnReloadAll.Click += (s, e) => {
             reloadingSwap = true;  DoStop("swap");  DoStart("swap");
@@ -900,7 +901,106 @@ public class AIControlForm : Form
         CheckServicesAsync();
     }
 
-    void StopAndExit()
+    static string ReadWsl(string arguments, Encoding encoding, int timeout)
+    {
+        using (var process = Process.Start(new ProcessStartInfo {
+            FileName = "wsl.exe", Arguments = arguments, UseShellExecute = false,
+            CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = encoding
+        }))
+        {
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(timeout))
+            {
+                process.Kill();
+                throw new TimeoutException("wsl.exe " + arguments + " timed out.");
+            }
+            if (!Task.WaitAll(new Task[] { output, error }, 2000))
+                throw new TimeoutException("Could not read the WSL response.");
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException("wsl.exe " + arguments + " exited with code " +
+                    process.ExitCode + ". " + (error.Result + output.Result).Replace("\0", "").Trim());
+            return output.Result;
+        }
+    }
+
+    static string[] RunningWslDistros()
+    {
+        return ReadWsl("--list --running --quiet", Encoding.Unicode, 8000)
+            .Split(new[] { '\r', '\n', '\0' }, StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    static List<string> FindWslSessions()
+    {
+        var sessions = new List<string>();
+        foreach (string rawName in RunningWslDistros())
+        {
+            string distro = rawName.Trim().TrimStart('\uFEFF');
+            if (distro.Length == 0) continue;
+            if (distro.IndexOf('"') >= 0)
+                throw new InvalidOperationException("Could not read a WSL distribution name.");
+            string name = distro.IndexOfAny(new[] { ' ', '\t' }) < 0 ? distro : "\"" + distro + "\"";
+            string output = ReadWsl("-d " + name + " --exec ps -e -o tty=,comm=,pid=",
+                Encoding.UTF8, 8000);
+            var terminals = new HashSet<string>();
+            foreach (string line in output.Split('\n'))
+            {
+                string[] fields = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length < 3) continue;
+                string tty = fields[0], command = fields[1];
+                if (command == "ps") continue;
+                bool openCode = command.Equals("opencode", StringComparison.OrdinalIgnoreCase);
+                if (openCode)
+                    sessions.Add(distro + " · OpenCode (PID " + fields[2] + ")");
+                if (tty.StartsWith("pts/", StringComparison.Ordinal) ||
+                    (tty.StartsWith("tty", StringComparison.Ordinal) && command != "agetty" && command != "getty"))
+                    terminals.Add(tty);
+            }
+            foreach (string terminal in terminals)
+                sessions.Add(distro + " · terminal " + terminal);
+        }
+        return sessions;
+    }
+
+    void CheckBeforeWslShutdown()
+    {
+        btnStop.Enabled = false;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            List<string> sessions;
+            string error = null;
+            try { sessions = FindWslSessions(); }
+            catch (Exception ex) { sessions = new List<string>(); error = ex.Message; }
+            BeginInvoke((MethodInvoker)delegate
+            {
+                btnStop.Enabled = true;
+                if (error != null)
+                {
+                    GUILog("WSL session check failed: " + error);
+                    MessageBox.Show(this, "Could not check for open WSL sessions. Close your WSL windows and retry.\n\n" +
+                        error, "Check WSL sessions", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (sessions.Count != 0)
+                {
+                    string summary = string.Join("\n", sessions.GetRange(0, Math.Min(12, sessions.Count)));
+                    if (sessions.Count > 12) summary += "\n… and " + (sessions.Count - 12) + " more";
+                    MessageBox.Show(this, "Save your work and close these OpenCode or WSL sessions, then select " +
+                        "Stop All, Exit Manager + WSL again.\n\n" + summary,
+                        "WSL sessions are still open", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (MessageBox.Show(this, "Stop the managed services and shut down every WSL distribution?",
+                    "Shut down WSL", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                    StopAndExit(true);
+            });
+        });
+    }
+
+
+    void StopAndExit(bool shutdownWsl = false)
     {
         btnStop.Enabled = false;
         StopAllServices();
@@ -917,13 +1017,46 @@ public class AIControlForm : Form
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    btnStop.Enabled = true;
-                    if (stillRunning && MessageBox.Show(this,
+                    if (!shutdownWsl) btnStop.Enabled = true;
+                    if (!shutdownWsl && stillRunning && MessageBox.Show(this,
                         "Some services are still responding. Exit the manager anyway?",
                         "Local AI", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                         return;
-                    exitForReal = true;
-                    Close();
+                    if (!shutdownWsl)
+                    {
+                        exitForReal = true;
+                        Close();
+                        return;
+                    }
+                    ThreadPool.QueueUserWorkItem(__ =>
+                    {
+                        string error = null;
+                        try
+                        {
+                            ReadWsl("--shutdown", Encoding.Unicode, 60000);
+                            if (RunningWslDistros().Length != 0)
+                                error = "A WSL distribution is still running or restarted. Close its terminal or application, then retry.";
+                        }
+                        catch (Exception ex) { error = ex.Message; }
+                        try
+                        {
+                            BeginInvoke((MethodInvoker)delegate
+                            {
+                                btnStop.Enabled = true;
+                                if (error != null)
+                                {
+                                    GUILog("WSL shutdown failed: " + error);
+                                    MessageBox.Show(this, error, "Could not shut down WSL",
+                                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                    return;
+                                }
+                                GUILog("WSL shut down");
+                                exitForReal = true;
+                                Close();
+                            });
+                        }
+                        catch { }
+                    });
                 });
             }
             catch { }

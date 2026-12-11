@@ -65,6 +65,12 @@ Those are reference paths only. They should be changed before sharing a build wi
 
 The helper scripts use public Hugging Face repositories by default. Set `HF_TOKEN` only when a repository requires authentication.
 
+## Example setups
+
+- **Local chat.** Serve a GGUF with [llama.cpp](https://github.com/ggml-org/llama.cpp), route it through [llama-swap](https://github.com/mostlygeek/llama-swap), then open the playground from AI Control. Start with the [example router config](config/llama-swap-config.example.yaml). To check the API, run `curl.exe http://localhost:8080/v1/models`.
+- **Local coding.** Point [OpenCode](https://github.com/anomalyco/opencode) at the llama-swap OpenAI-compatible endpoint, `http://localhost:8080/v1`, or the Windows host address if WSL uses NAT. Choose a project in AI Control and pick a model ID returned by the router.
+- **Image generation.** Open [ComfyUI](https://github.com/Comfy-Org/ComfyUI) from AI Control. Load a built-in text-to-image template, pick a checkpoint you already have, and queue a test image.
+
 ## Helper scripts
 
 - `scripts/download_llm_models.py` downloads the Qwen GGUF files into the llama.cpp models folder.
@@ -74,6 +80,9 @@ The helper scripts use public Hugging Face repositories by default. Set `HF_TOKE
 - `scripts/owui_prefill_filter.py` contains the filter implementation.
 
 ## Service controls
+
+Right-click **Stop All** for the exit options. **Stop All, Exit Manager + WSL** checks running WSL distributions for OpenCode and terminal sessions before stopping anything. If it finds one, save your work and close that session, then retry.
+
 
 The manager uses exact process-name matching when stopping WSL services. This avoids matching the launcher command itself and is safer than broad command-line matching.
 
