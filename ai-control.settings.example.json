@@ -1,0 +1,8 @@
+{
+  "WslDistro": "Ubuntu",
+  "StackWslPath": "/opt/local-ai",
+  "ComfyUiWindowsPath": "%USERPROFILE%\\ComfyUI",
+  "OpenCodeWslExecutable": "opencode",
+  "McpWindowsShare": "",
+  "McpWslMountPoint": "/mnt/local-ai-share"
+}

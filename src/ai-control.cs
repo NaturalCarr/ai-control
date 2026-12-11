@@ -13,6 +13,40 @@ using System.Runtime.InteropServices;
 using System.IO;
 using System.Web.Script.Serialization;
 
+public sealed class ManagerSettings
+{
+    public string WslDistro { get; set; }
+    public string StackWslPath { get; set; }
+    public string ComfyUiWindowsPath { get; set; }
+    public string OpenCodeWslExecutable { get; set; }
+    public string McpWindowsShare { get; set; }
+    public string McpWslMountPoint { get; set; }
+
+    public ManagerSettings()
+    {
+        StackWslPath = "/opt/local-ai";
+        ComfyUiWindowsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ComfyUI");
+        OpenCodeWslExecutable = "opencode";
+        McpWslMountPoint = "/mnt/local-ai-share";
+    }
+
+    public static ManagerSettings Load(string path)
+    {
+        if (!File.Exists(path)) return new ManagerSettings();
+        var settings = new JavaScriptSerializer().Deserialize<ManagerSettings>(File.ReadAllText(path));
+        if (settings != null && settings.ComfyUiWindowsPath != null)
+            settings.ComfyUiWindowsPath = Environment.ExpandEnvironmentVariables(settings.ComfyUiWindowsPath);
+        if (settings == null || string.IsNullOrWhiteSpace(settings.StackWslPath) ||
+            !settings.StackWslPath.StartsWith("/") || string.IsNullOrWhiteSpace(settings.ComfyUiWindowsPath) ||
+            !Path.IsPathRooted(settings.ComfyUiWindowsPath) ||
+            string.IsNullOrWhiteSpace(settings.OpenCodeWslExecutable) ||
+            (!string.IsNullOrWhiteSpace(settings.McpWindowsShare) &&
+             (string.IsNullOrWhiteSpace(settings.McpWslMountPoint) || !settings.McpWslMountPoint.StartsWith("/"))))
+            throw new FormatException("Use absolute WSL and Windows folder paths and supply an OpenCode executable.");
+        return settings;
+    }
+}
+
 public class RecentOpenCodeEntry
 {
     public string Path { get; set; }
@@ -75,17 +109,20 @@ public class AIControlForm : Form
     static Color ORANGE = Color.FromArgb(255, 165, 0);
     static Color BTNBG  = Color.FromArgb(55, 55, 55);
 
-    // Log file paths (Windows paths for native, WSL paths for WSL services)
-    const string SWAP_LOG_WSL  = "/tmp/llama-swap.log";
-    const string WEB_LOG_WSL   = "/tmp/owui.log";
-    const string COMFY_LOG_WIN = @"C:\Users\Natural\AppData\Local\Temp\comfyui.log";
-    const string SWAP_LOG_WIN  = @"C:\Users\Natural\AppData\Local\Temp\llama-swap.log";
-    const string WEB_LOG_WIN   = @"C:\Users\Natural\AppData\Local\Temp\owui.log";
-    const string MCP_LOG_WSL   = "/tmp/ai-workspace-mcp.log";
-    const string MCP_LOG_WIN   = @"C:\Users\Natural\AppData\Local\Temp\ai-workspace-mcp.log";
+    readonly ManagerSettings settings;
+    const string SWAP_LOG_WSL = "/tmp/llama-swap.log";
+    const string WEB_LOG_WSL = "/tmp/owui.log";
+    const string MCP_LOG_WSL = "/tmp/ai-workspace-mcp.log";
+    static readonly string COMFY_LOG_WIN = Path.Combine(Path.GetTempPath(), "comfyui.log");
+    static readonly string SWAP_LOG_WIN = Path.Combine(Path.GetTempPath(), "llama-swap.log");
+    static readonly string WEB_LOG_WIN = Path.Combine(Path.GetTempPath(), "owui.log");
+    static readonly string MCP_LOG_WIN = Path.Combine(Path.GetTempPath(), "ai-workspace-mcp.log");
 
-    public AIControlForm()
+    public AIControlForm() : this(new ManagerSettings()) {}
+
+    public AIControlForm(ManagerSettings settings)
     {
+        this.settings = settings;
         Text = "Local AI";
         windowIcon = CreateExcavatorIcon(GREEN);
         Icon = windowIcon;
@@ -221,14 +258,21 @@ public class AIControlForm : Form
 
     void OpenWslLog(string wslPath, string winPath)
     {
-        var p = RunWSL("bash", "-c", "cat " + wslPath + " > " + winPath.Replace('\\', '/').Replace("C:", "/mnt/c") + " 2>/dev/null || echo 'Log not found.' > " + winPath.Replace('\\', '/').Replace("C:", "/mnt/c"));
-        if (p != null) p.WaitForExit(3000);
-        OpenWinLog(winPath);
+        try
+        {
+            File.WriteAllText(winPath, ReadWsl(WslOptions("cat", wslPath), Encoding.UTF8, 3000));
+            OpenWinLog(winPath);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Could not open WSL log", MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
     }
 
     void OpenWinLog(string path)
     {
-        try { Process.Start("notepad.exe", path); }
+        try { Process.Start("notepad.exe", QuoteArg(path)); }
         catch { MessageBox.Show("Log not found: " + path, "Local AI", MessageBoxButtons.OK, MessageBoxIcon.Information); }
     }
 
@@ -298,7 +342,7 @@ public class AIControlForm : Form
             {
                 var psi = new ProcessStartInfo {
                     FileName = "wsl.exe",
-                    Arguments = "-e bash -lc \"cd /mnt/c/Users/Natural/llama.cpp && ./owui-venv/bin/python wrap_owui_models.py\"",
+                    Arguments = WslOptions("bash", "-lc", InStack("./owui-venv/bin/python wrap_owui_models.py")),
                     CreateNoWindow = true, UseShellExecute = false,
                     RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                     StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
@@ -414,19 +458,48 @@ public class AIControlForm : Form
         {
             var psi = new ProcessStartInfo();
             psi.FileName = "wsl.exe";
-            psi.Arguments = string.Join(" ", Array.ConvertAll(args, QuoteArg));
+            psi.Arguments = WslOptions(args);
             psi.CreateNoWindow = true; psi.UseShellExecute = false;
             return Process.Start(psi);
         }
         catch { return null; }
     }
 
-    string QuoteArg(string arg)
+    Process RunWSLWithUser(string user, string command)
     {
-        if (arg == null || arg.Length == 0) return "\"\"";
-        if (arg.IndexOfAny(new char[] { ' ', '\t', '\r', '\n', '"', '>' }) < 0) return arg;
-        return "\"" + arg.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        try
+        {
+            string distro = string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ";
+            return RunNative("wsl.exe", distro + "-u " + QuoteArg(user) + " --exec bash -lc " + QuoteArg(command));
+        }
+        catch { return null; }
     }
+
+    string WslOptions(params string[] args)
+    {
+        string distro = string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ";
+        return distro + "--exec " + string.Join(" ", Array.ConvertAll(args, QuoteArg));
+    }
+
+    static string QuoteArg(string arg)
+    {
+        if (!string.IsNullOrEmpty(arg) && arg.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '"' }) < 0)
+            return arg;
+        var escaped = new StringBuilder("\"");
+        int slashes = 0;
+        foreach (char ch in arg ?? "")
+        {
+            if (ch == '\\') { slashes++; continue; }
+            escaped.Append('\\', ch == '"' ? slashes * 2 + 1 : slashes);
+            escaped.Append(ch);
+            slashes = 0;
+        }
+        return escaped.Append('\\', slashes * 2).Append('"').ToString();
+    }
+
+    static string ShellPath(string path) { return "'" + path.Replace("'", "'\"'\"'") + "'"; }
+
+    string InStack(string command) { return "cd -- " + ShellPath(settings.StackWslPath) + " && " + command; }
 
     Process RunNative(string exe, string args)
     {
@@ -444,8 +517,11 @@ public class AIControlForm : Form
 
     bool EnsureGitHubShareMounted()
     {
-        var p = RunWSL("-u", "root", "-e", "bash", "-lc",
-            "mkdir -p /mnt/r; grep -Fq ' on /mnt/r ' /proc/mounts || mount -t drvfs '\\\\TOWER\\addonfiles' /mnt/r; test -d /mnt/r/github");
+        if (string.IsNullOrWhiteSpace(settings.McpWindowsShare)) return true;
+        string mount = ShellPath(settings.McpWslMountPoint);
+        var p = RunWSLWithUser("root", "mkdir -p -- " + mount +
+            " && (mountpoint -q -- " + mount + " || mount -t drvfs " +
+            ShellPath(settings.McpWindowsShare) + " " + mount + ")");
         if (p == null) return false;
         try { return p.WaitForExit(15000) && p.ExitCode == 0; }
         catch { return false; }
@@ -458,11 +534,9 @@ public class AIControlForm : Form
             GUILog("llama-swap starting");
             statusSwap.Text = "Starting"; statusSwap.ForeColor = ORANGE;
             btnSwap.Text = "..."; btnSwap.Enabled = false;
-            swapProc = RunWSL("bash", "-c",
-                "/mnt/c/Users/Natural/llama.cpp/llama-swap" +
-                " --config /mnt/c/Users/Natural/llama.cpp/llama-swap-config.yaml" +
-                " --listen 0.0.0.0:8080" +
-                " >> " + SWAP_LOG_WSL + " 2>&1");
+            swapProc = RunWSL("bash", "-c", InStack(
+                "./llama-swap --config llama-swap-config.yaml --listen 127.0.0.1:8080" +
+                " >> " + SWAP_LOG_WSL + " 2>&1"));
         }
         else if (svc == "web")
         {
@@ -475,21 +549,20 @@ public class AIControlForm : Form
             var c2 = RunWSL("fuser", "-k", "3000/tcp");
             if (c2 != null) try { c2.WaitForExit(2000); } catch {}
             Thread.Sleep(500);
-            webProc = RunWSL("bash", "-c",
-                "cd /mnt/c/Users/Natural/llama.cpp &&" +
-                " OPENAI_API_BASE_URL=http://localhost:8080/v1 OPENAI_API_KEY=none WEBUI_AUTH=false" +
-                " ./owui-venv/bin/open-webui serve --port 3000" +
-                " >> " + WEB_LOG_WSL + " 2>&1");
+            webProc = RunWSL("bash", "-c", InStack(
+                "OPENAI_API_BASE_URL=http://localhost:8080/v1 OPENAI_API_KEY=none" +
+                " ./owui-venv/bin/open-webui serve --host 127.0.0.1 --port 3000" +
+                " >> " + WEB_LOG_WSL + " 2>&1"));
         }
         else if (svc == "comfy")
         {
             GUILog("ComfyUI starting");
             statusComfy.Text = "Starting"; statusComfy.ForeColor = ORANGE;
             btnComfy.Text = "..."; btnComfy.Enabled = false;
-            comfyProc = RunNative("cmd.exe",
-                "/c \"\"C:\\Users\\Natural\\ComfyUI\\venv\\Scripts\\python.exe\" " +
-                "\"C:\\Users\\Natural\\ComfyUI\\main.py\" --listen 0.0.0.0 --port 8188" +
-                " >> \"" + COMFY_LOG_WIN + "\" 2>&1\"");
+            string python = Path.Combine(settings.ComfyUiWindowsPath, @"venv\Scripts\python.exe");
+            string main = Path.Combine(settings.ComfyUiWindowsPath, "main.py");
+            comfyProc = RunNative("cmd.exe", "/d /c \"\"" + python + "\" \"" + main +
+                "\" --listen 127.0.0.1 --port 8188 >> \"" + COMFY_LOG_WIN + "\" 2>&1\"");
         }
         else if (svc == "mcp")
         {
@@ -498,13 +571,13 @@ public class AIControlForm : Form
             btnMcp.Text = "..."; btnMcp.Enabled = false;
             if (!EnsureGitHubShareMounted())
             {
-            GUILog("MCP could not mount \\\\TOWER\\addonfiles at /mnt/r");
+                GUILog("MCP could not mount its configured Windows share");
                 statusMcp.Text = "Mount failed"; statusMcp.ForeColor = RED;
                 btnMcp.Text = "Start"; btnMcp.Enabled = true;
                 return;
             }
             mcpConfigProc = RunWSL("bash", "-lc",
-                "cd /mnt/c/Users/Natural/llama.cpp && ./owui-venv/bin/uvicorn mcp_configurator:app --host 127.0.0.1 --port 8790 >> /tmp/mcp-configurator.log 2>&1");
+                InStack("./owui-venv/bin/uvicorn mcp_configurator:app --host 127.0.0.1 --port 8790 >> /tmp/mcp-configurator.log 2>&1"));
             if (!WaitForPort(8790, 12000))
             {
                 GUILog("MCP configurator failed to start; see /tmp/mcp-configurator.log");
@@ -513,7 +586,7 @@ public class AIControlForm : Form
                 return;
             }
             mcpProc = RunWSL("bash", "-lc",
-                "cd /mnt/c/Users/Natural/llama.cpp && ./owui-venv/bin/mcpo --host 127.0.0.1 --port 8787 --config mcp-readonly.json --hot-reload >> " + MCP_LOG_WSL + " 2>&1");
+                InStack("./owui-venv/bin/mcpo --host 127.0.0.1 --port 8787 --config mcp-readonly.json --hot-reload >> " + MCP_LOG_WSL + " 2>&1"));
         }
     }
 
@@ -816,9 +889,9 @@ public class AIControlForm : Form
         try
         {
             Process.Start(new ProcessStartInfo {
-                FileName = "cmd.exe",
-                Arguments = "/k wsl.exe -d Ubuntu --cd \"" + selectedPath +
-                    "\" -e /home/natural/.opencode/bin/opencode",
+                FileName = "wsl.exe",
+                Arguments = (string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ") +
+                    "--cd " + QuoteArg(selectedPath) + " --exec " + QuoteArg(settings.OpenCodeWslExecutable),
                 UseShellExecute = true
             });
             SaveRecentOpenCodeFolder(selectedPath);
@@ -1102,7 +1175,10 @@ public class AIControlForm : Form
     {
         var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
-        using (var source = Image.FromFile(imagePath ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "excavator.png")))
+        using (var sourceStream = imagePath == null
+            ? typeof(AIControlForm).Assembly.GetManifestResourceStream("AIControl.Excavator.png")
+            : File.OpenRead(imagePath))
+        using (var source = Image.FromStream(sourceStream))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -1147,7 +1223,16 @@ public class AIControlForm : Form
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new AIControlForm());
+            ManagerSettings settings;
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ai-control.settings.json");
+            try { settings = ManagerSettings.Load(path); }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not load " + path + "\n\n" + ex.Message,
+                    "AI Control settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            Application.Run(new AIControlForm(settings));
         }
     }
 }

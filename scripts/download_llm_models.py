@@ -9,7 +9,7 @@ from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
-MODEL_DIR = Path(r"C:\Users\Natural\llama.cpp\models")
+MODEL_DIR = Path(os.environ.get("AI_CONTROL_MODELS_DIR", Path.home() / "llama.cpp" / "models"))
 HF_TOKEN = os.environ.get("HF_TOKEN")
 
 DOWNLOADS = [

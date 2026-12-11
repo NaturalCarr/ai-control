@@ -1,5 +1,8 @@
 """Register llama-swap models as editable Open WebUI Workspace models."""
-import requests, sys
+import os
+import sys
+
+import requests
 
 OWUI = "http://localhost:3000"
 
@@ -38,12 +41,7 @@ TOOL_ID = "video_generation"
 
 
 def get_token():
-    try:
-        r = requests.post(f"{OWUI}/api/v1/auths/signin",
-                          json={"email": "admin@localhost", "password": "admin"}, timeout=10)
-        return r.json().get("token", "") if r.ok else ""
-    except Exception:
-        return ""
+    return os.environ.get("OWUI_API_KEY", "").strip()
 
 
 def get_tools(token):

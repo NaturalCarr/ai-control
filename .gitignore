@@ -9,3 +9,5 @@ obj/
 models/
 owui-venv/
 __pycache__/
+
+/ai-control.settings.json

@@ -1,24 +1,16 @@
 """Register the prefill injection filter in Open WebUI."""
+import os
+from pathlib import Path
+
 import requests
 
 OWUI = "http://localhost:3000"
 FILTER_ID = "prefill_injection"
-FILTER_FILE = r"C:\Users\Natural\llama.cpp\owui_prefill_filter.py"
+FILTER_FILE = Path(__file__).with_name("owui_prefill_filter.py")
 
 def get_token():
-    try:
-        r = requests.post(f"{OWUI}/api/v1/auths/signin",
-                          json={"email": "admin@localhost", "password": "admin"}, timeout=10)
-        if r.ok:
-            token = r.json().get("token", "")
-            if token:
-                print(f"  Authenticated, got token: {token[:20]}...")
-                return token
-        print(f"  Auth returned {r.status_code} — proceeding without token (WEBUI_AUTH=false mode)")
-        return ""
-    except Exception as e:
-        print(f"  Auth error: {e} — proceeding without token")
-        return ""
+    return os.environ.get("OWUI_API_KEY", "").strip()
+
 
 def existing_function_ids(headers):
     try:

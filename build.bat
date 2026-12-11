@@ -20,21 +20,18 @@ del /q "%ICON_EXPORT%"
 
 echo Building ai-control.exe ...
 "%CSC%" /target:winexe /win32icon:"%ICON%" /out:"%OUT%" "%SRC%" ^
+    /resource:"%~dp0src\excavator.png",AIControl.Excavator.png ^
     /reference:System.Windows.Forms.dll ^
     /reference:System.Drawing.dll ^
     /reference:System.dll ^
     /reference:System.Web.Extensions.dll ^
     /nologo
 
-if %ERRORLEVEL% == 0 (
-    echo Done: %OUT%
-) else (
-    goto failed
-)
-goto end
+if errorlevel 1 goto failed
+echo Done: %OUT%
+exit /b 0
 
 :failed
 if exist "%ICON_EXPORT%" del /q "%ICON_EXPORT%"
 echo Build failed.
-pause
-:end
+exit /b 1

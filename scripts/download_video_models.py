@@ -2,7 +2,7 @@
 Download video generation models for ComfyUI.
 
 Run in PowerShell:
-  C:/Users/Natural/ComfyUI/venv/Scripts/python.exe C:/Users/Natural/llama.cpp/download_video_models.py
+  python scripts/download_video_models.py
 
 Optional: set HF_TOKEN environment variable for gated models.
   $env:HF_TOKEN = "hf_..."
@@ -23,7 +23,7 @@ except ImportError:
     print("huggingface_hub not found. Run: pip install huggingface_hub")
     sys.exit(1)
 
-COMFY_MODELS = Path(r"C:\Users\Natural\ComfyUI\models")
+COMFY_MODELS = Path(os.environ.get("COMFYUI_MODELS_DIR", Path.home() / "ComfyUI" / "models"))
 HF_TOKEN = os.environ.get("HF_TOKEN")
 
 

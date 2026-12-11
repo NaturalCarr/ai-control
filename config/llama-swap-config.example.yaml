@@ -5,17 +5,17 @@ healthCheckTimeout: 120
 
 models:
   "Qwen2.5 Coder 14B":
-    cmd: /mnt/c/Users/Natural/llama.cpp/build/bin/llama-server --model /mnt/c/Users/Natural/llama.cpp/models/Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
+    cmd: /opt/local-ai/build/bin/llama-server --model /opt/local-ai/models/Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
     ttl: 600
 
   "Qwen3.5 9B Vision":
-    cmd: /mnt/c/Users/Natural/llama.cpp/build/bin/llama-server --model /mnt/c/Users/Natural/llama.cpp/models/Qwen3.5-9B-Q4_K_M.gguf --mmproj /mnt/c/Users/Natural/llama.cpp/models/mmproj-Qwen3.5-9B-F16.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
+    cmd: /opt/local-ai/build/bin/llama-server --model /opt/local-ai/models/Qwen3.5-9B-Q4_K_M.gguf --mmproj /opt/local-ai/models/mmproj-Qwen3.5-9B-F16.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
     ttl: 600
 
   "Qwen3 14B Abliterated":
-    cmd: /mnt/c/Users/Natural/llama.cpp/build/bin/llama-server --model /mnt/c/Users/Natural/llama.cpp/models/Qwen3-14B-abliterated-Q5_K_M.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
+    cmd: /opt/local-ai/build/bin/llama-server --model /opt/local-ai/models/Qwen3-14B-abliterated-Q5_K_M.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
     ttl: 600
 
   "Qwen3.8 27B":
-    cmd: /mnt/c/Users/Natural/llama.cpp/build/bin/llama-server --model /mnt/c/Users/Natural/llama.cpp/models/Qwen3.8-27B-Q3_K_XL.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
+    cmd: /opt/local-ai/build/bin/llama-server --model /opt/local-ai/models/Qwen3.8-27B-Q3_K_XL.gguf --port ${PORT} --host 127.0.0.1 --jinja --ctx-size 32768 --n-gpu-layers 99
     ttl: 600

@@ -36,23 +36,33 @@ Model weights are deliberately excluded from Git. Download them separately and u
 
 ## Build and launch
 
-1. Copy this repository to a local folder.
-2. Open `src/ai-control.cs` and change the paths and WSL working directory to match your machine.
-3. Run `build.bat`.
-4. Start the resulting `ai-control.exe`, or use `launch.vbs` for a window without an extra console.
+1. Copy [ai-control.settings.example.json](ai-control.settings.example.json) to
+   `ai-control.settings.json` next to the executable.
+2. Set the distro and folders for your machine. Run `wsl.exe --list --quiet`
+   to find the distro name. Leave `WslDistro` blank to use WSL's default.
+3. Download the Windows EXE, extract the release ZIP, or run `build.bat` from a source checkout.
+4. Start `ai-control.exe`. Restart the manager after editing settings.
 
-The window and notification-area icons use `src/excavator.png`. See [Icon status](docs/icon-status.md) for how the background color reflects service state.
+| Setting | What to enter |
+| --- | --- |
+| `WslDistro` | The distro that runs your local AI services and OpenCode. |
+| `StackWslPath` | An absolute Linux path containing `llama-swap`, its YAML config, and the `owui-venv` environment. |
+| `ComfyUiWindowsPath` | The Windows ComfyUI folder containing `main.py` and `venv`. `%USERPROFILE%` and other environment variables are expanded. |
+| `OpenCodeWslExecutable` | `opencode` if it is on the distro's non-interactive PATH, or the absolute Linux path to its executable. |
+| `McpWindowsShare` | Optional UNC share for existing MCP setups. Leave it blank if the MCP files are already accessible. |
+| `McpWslMountPoint` | The Linux mount point for that optional share. |
 
-OpenCode's **Launch** button shows a scrollable list of previously opened folders with a **Last opened** time. Search matches any part of a path. Click a folder to open it, use its `-` button to remove it from Recent, or select several with Ctrl/Shift and choose **Remove Multiple**. Removal asks for confirmation and does not delete folders. **Browse...** opens the folder browser with **Make New Folder**. Recent paths are stored locally at `%LOCALAPPDATA%\LocalAI\opencode-recent.json`; the older `.txt` list is imported automatically. These files are not part of this repository. OpenCode is an interactive terminal and is not stopped by **Stop All**.
+AI Control starts services you already installed. For MCP, the stack folder
+also needs your `mcp_configurator.py`, `mcp-readonly.json`, and the wrapper
+script if you use model wrapping. The public bundle doesn't include a
+preconfigured MCP bridge. The main services bind to loopback, and Open WebUI
+uses its normal authentication settings.
 
-The current reference setup expects the local stack at:
+The window and tray use the included excavator rendition. See
+[Icon status](docs/icon-status.md) for how the status colors work.
 
-```text
-C:\Users\Natural\llama.cpp
-C:\Users\Natural\ComfyUI
-```
-
-Those are reference paths only. They should be changed before sharing a build with another person.
+The OpenCode picker keeps recent project paths under
+`%LOCALAPPDATA%\LocalAI`. Removing a recent entry only removes it from the list.
 
 ## First-time setup
 
@@ -60,15 +70,17 @@ Those are reference paths only. They should be changed before sharing a build wi
 2. Replace the example model paths with real GGUF paths.
 3. Start llama-swap and confirm `http://localhost:8080/v1/models` responds.
 4. Create the Open WebUI Python environment and install Open WebUI.
-5. Register the local models with `scripts/register_owui_models.py` after Open WebUI is running.
+5. Optional. Set `OWUI_API_KEY` to an Open WebUI admin API key, then run `scripts/register_owui_models.py` to register the example model presets.
 6. Install the ComfyUI custom nodes listed by the video downloader if video generation is enabled.
 
+The download scripts default to folders under your Windows profile. Set
+`AI_CONTROL_MODELS_DIR` or `COMFYUI_MODELS_DIR` to change their destinations.
 The helper scripts use public Hugging Face repositories by default. Set `HF_TOKEN` only when a repository requires authentication.
 
 ## Example setups
 
 - **Local chat.** Serve a GGUF with [llama.cpp](https://github.com/ggml-org/llama.cpp), route it through [llama-swap](https://github.com/mostlygeek/llama-swap), then open the playground from AI Control. Start with the [example router config](config/llama-swap-config.example.yaml). To check the API, run `curl.exe http://localhost:8080/v1/models`.
-- **Local coding.** Point [OpenCode](https://github.com/anomalyco/opencode) at the llama-swap OpenAI-compatible endpoint, `http://localhost:8080/v1`, or the Windows host address if WSL uses NAT. Choose a project in AI Control and pick a model ID returned by the router.
+- **Local coding.** Point [OpenCode](https://github.com/anomalyco/opencode) at the llama-swap OpenAI-compatible endpoint, `http://localhost:8080/v1`,. Choose a project in AI Control and pick a model ID returned by the router.
 - **Image generation.** Open [ComfyUI](https://github.com/Comfy-Org/ComfyUI) from AI Control. Load a built-in text-to-image template, pick a checkpoint you already have, and queue a test image.
 
 ## Helper scripts

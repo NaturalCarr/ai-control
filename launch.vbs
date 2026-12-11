@@ -1,2 +1,4 @@
 Set shell = CreateObject("WScript.Shell")
-shell.Run """C:\Users\Natural\llama.cpp\ai-control.exe""", 0, False
+Set files = CreateObject("Scripting.FileSystemObject")
+folder = files.GetParentFolderName(WScript.ScriptFullName)
+shell.Run Chr(34) & files.BuildPath(folder, "ai-control.exe") & Chr(34), 0, False
