@@ -8,7 +8,7 @@ AI Control is a small Windows desktop manager for a local AI stack. It gives you
 - **Open WebUI**: the browser chat interface on port `3000`
 - **ComfyUI**: image and video generation on port `8188`
 - **MCP**: local workspace bridge and configurator
-- **OpenCode**: launches its WSL terminal UI in a selected project folder
+- **Coding agents**: launch OpenCode in WSL, or the installed Codex and Claude Code Windows CLIs, in a selected project folder
 - **Local models**: start a model through llama-swap, watch active services, and stop them when finished
 
 The manager is a Windows Forms application. llama-swap and Open WebUI run under WSL2; ComfyUI runs natively on Windows.
@@ -61,7 +61,10 @@ uses its normal authentication settings.
 The window and tray use the included excavator rendition. See
 [Icon status](docs/icon-status.md) for how the status colors work.
 
-The OpenCode picker keeps recent project paths under
+Choose **Coding agents → Launch** and select the CLI you want. Codex and
+Claude Code use their existing Windows configuration and sign-in. Install
+them separately and make the CLI available on PATH. OpenCode uses the
+configured WSL distribution. The shared picker keeps recent project paths under
 `%LOCALAPPDATA%\LocalAI`. Removing a recent entry only removes it from the list.
 
 ## First-time setup

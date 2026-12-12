@@ -176,7 +176,7 @@ public class AIControlForm : Form
         wrapTip.SetToolTip(lblMcp, "Click for MCP options");
         btnLogsMcp   = MakeLogsBtn(282, 142);
 
-        lblOpenCode = MakeLabel("OpenCode", font, FG, 14, 186);
+        lblOpenCode = MakeLabel("Coding agents", font, FG, 14, 186);
         var openCodeStatus = MakeStatusLabel(14, 203, fontSt);
         openCodeStatus.Text = "WSL terminal";
         openCodeStatus.ForeColor = Color.FromArgb(170, 170, 170);
@@ -208,7 +208,12 @@ public class AIControlForm : Form
         btnOpenWeb.Click   += (s, e) => Process.Start("http://localhost:3000");
         btnOpenComfy.Click += (s, e) => Process.Start("http://localhost:8188");
         btnOpenMcp.Click += (s, e) => Process.Start("http://127.0.0.1:8790/");
-        btnLaunchOpenCode.Click += (s, e) => LaunchOpenCode();
+        var launcherMenu = new ContextMenuStrip();
+        launcherMenu.Items.Add("OpenCode (WSL)", null, (s, e) => LaunchCodingAgent("OpenCode", null));
+        launcherMenu.Items.Add("Codex", null, (s, e) => LaunchCodingAgent("Codex", "codex"));
+        launcherMenu.Items.Add("Claude Code", null, (s, e) => LaunchCodingAgent("Claude Code", "claude"));
+        btnLaunchOpenCode.ContextMenuStrip = launcherMenu;
+        btnLaunchOpenCode.Click += (s, e) => launcherMenu.Show(btnLaunchOpenCode, new Point(0, btnLaunchOpenCode.Height));
         btnReloadSwap.Click  += (s, e) => { reloadingSwap = true;  DoStop("swap");  DoStart("swap"); };
         btnReloadWeb.Click   += (s, e) => { reloadingWeb = true;   DoStop("web");   DoStart("web"); };
         btnReloadComfy.Click += (s, e) => { reloadingComfy = true; DoStop("comfy"); DoStart("comfy"); };
@@ -762,12 +767,49 @@ public class AIControlForm : Form
         TopMost = true; Activate(); BringToFront(); TopMost = false;
     }
 
-    void LaunchOpenCode()
+    static string FindInstalledCli(string name)
     {
+        var locations = new List<string>();
+        locations.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"));
+        locations.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "npm"));
+        locations.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'));
+        foreach (string entry in locations)
+        {
+            string folder = Environment.ExpandEnvironmentVariables(entry.Trim().Trim('"'));
+            if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathRooted(folder)) continue;
+            foreach (string extension in new[] { ".exe", ".cmd", ".bat" })
+            {
+                string path = Path.Combine(folder, name + extension);
+                if (File.Exists(path)) return path;
+            }
+        }
+        return null;
+    }
+
+    static ProcessStartInfo NativeCliStartInfo(string executable, string project)
+    {
+        bool script = !Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+        return new ProcessStartInfo {
+            FileName = script ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : executable,
+            Arguments = script ? "/d /v:off /k \"\"" + executable + "\"\"" : "",
+            WorkingDirectory = project,
+            UseShellExecute = true
+        };
+    }
+
+    void LaunchCodingAgent(string agent, string nativeCommand)
+    {
+        string nativeExe = nativeCommand == null ? null : FindInstalledCli(nativeCommand);
+        if (nativeCommand != null && nativeExe == null)
+        {
+            MessageBox.Show(this, "Install " + agent + " for Windows and add its CLI to PATH, then reopen AI Control.",
+                "CLI not found", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         string selectedPath = null;
         using (var picker = new Form())
         {
-            picker.Text = "OpenCode project";
+            picker.Text = agent + " project";
             picker.ClientSize = new Size(640, 390);
             picker.FormBorderStyle = FormBorderStyle.FixedDialog;
             picker.MaximizeBox = false;
@@ -861,7 +903,7 @@ public class AIControlForm : Form
             browse.Click += (s, e) => {
                 using (var folder = new FolderBrowserDialog())
                 {
-                    folder.Description = "Select a project for OpenCode";
+                    folder.Description = "Select a project for " + agent;
                     folder.ShowNewFolderButton = true;
                     if (recent.SelectedRows.Count == 1 &&
                         Directory.Exists((string)recent.SelectedRows[0].Cells[0].Value))
@@ -888,19 +930,20 @@ public class AIControlForm : Form
         }
         try
         {
-            Process.Start(new ProcessStartInfo {
+            if (nativeExe != null) Process.Start(NativeCliStartInfo(nativeExe, selectedPath));
+            else Process.Start(new ProcessStartInfo {
                 FileName = "wsl.exe",
                 Arguments = (string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ") +
                     "--cd " + QuoteArg(selectedPath) + " --exec " + QuoteArg(settings.OpenCodeWslExecutable),
                 UseShellExecute = true
             });
             SaveRecentOpenCodeFolder(selectedPath);
-            GUILog("OpenCode launched for " + selectedPath);
+            GUILog(agent + " launched for " + selectedPath);
         }
         catch (Exception ex)
         {
-            GUILog("OpenCode launch failed: " + ex.Message);
-            MessageBox.Show(this, "Could not open OpenCode: " + ex.Message,
+            GUILog(agent + " launch failed: " + ex.Message);
+            MessageBox.Show(this, "Could not open " + agent + ": " + ex.Message,
                 "Local AI", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
