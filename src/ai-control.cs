@@ -786,15 +786,19 @@ public class AIControlForm : Form
         return null;
     }
 
-    static ProcessStartInfo NativeCliStartInfo(string executable, string project)
+    static ProcessStartInfo NativeCliStartInfo(string executable, string project, bool codex)
     {
         bool script = !Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase);
-        return new ProcessStartInfo {
+        string arguments = codex ? " --no-daemon" : "";
+        var info = new ProcessStartInfo {
             FileName = script ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : executable,
-            Arguments = script ? "/d /v:off /k \"\"" + executable + "\"\"" : "",
+            Arguments = script ? "/d /v:off /k \"\"" + executable + "\"" + arguments + "\"" : arguments.TrimStart(),
             WorkingDirectory = project,
-            UseShellExecute = true
+            UseShellExecute = !codex
         };
+        if (codex && string.Equals(info.EnvironmentVariables["TERM"], "dumb", StringComparison.OrdinalIgnoreCase))
+            info.EnvironmentVariables.Remove("TERM");
+        return info;
     }
 
     void LaunchCodingAgent(string agent, string nativeCommand)
@@ -930,7 +934,7 @@ public class AIControlForm : Form
         }
         try
         {
-            if (nativeExe != null) Process.Start(NativeCliStartInfo(nativeExe, selectedPath));
+            if (nativeExe != null) Process.Start(NativeCliStartInfo(nativeExe, selectedPath, nativeCommand == "codex"));
             else Process.Start(new ProcessStartInfo {
                 FileName = "wsl.exe",
                 Arguments = (string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ") +

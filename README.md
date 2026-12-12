@@ -63,7 +63,8 @@ The window and tray use the included excavator rendition. See
 
 Choose **Coding agents → Launch** and select the CLI you want. Codex and
 Claude Code use their existing Windows configuration and sign-in. Install
-them separately and make the CLI available on PATH. OpenCode uses the
+them separately and make the CLI available on PATH. The Codex launcher starts
+its interactive CLI with `--no-daemon`. OpenCode uses the
 configured WSL distribution. The shared picker keeps recent project paths under
 `%LOCALAPPDATA%\LocalAI`. Removing a recent entry only removes it from the list.
 
