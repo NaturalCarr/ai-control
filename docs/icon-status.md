@@ -1,6 +1,6 @@
 # Icon Status
 
-AI Control uses the excavator artwork in both its window icon and notification-area icon. The source image is `src/excavator.png`; transparent pixels show the current status color.
+The dark header shows a 40-pixel excavator beside **Services**. Drag the header to move the window. Minimize and close both hide the manager in the notification area. Double-click the tray icon to restore it. The app and tray icons use the same artwork with a colored background. The source image is `src/excavator.png`; transparent pixels show the current status color.
 
 The overall icon follows the most urgent service state:
 

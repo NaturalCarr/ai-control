@@ -59,31 +59,105 @@ public class RecentOpenCodeEntry
     public long LastOpenedUtcTicks { get; set; }
 }
 
-// Button that draws the ↺ character rotated by Angle degrees
-class ReloadButton : Button
+class SurfaceButton : Button
 {
-    float _angle;
-    public float Angle { get { return _angle; } set { _angle = value; } }
-
+    bool hover, down;
+    public Color Surround { get; set; }
+    public Color HoverFill { get; set; }
+    public SurfaceButton()
+    {
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        Cursor = Cursors.Hand;
+        DoubleBuffered = true;
+    }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    internal static GraphicsPath Round(Rectangle r, int d)
+    {
+        var p = new GraphicsPath();
+        p.AddArc(r.Left, r.Top, d, d, 180, 90);
+        p.AddArc(r.Right-d, r.Top, d, d, 270, 90);
+        p.AddArc(r.Right-d, r.Bottom-d, d, d, 0, 90);
+        p.AddArc(r.Left, r.Bottom-d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.Clear(BackColor);
-        e.Graphics.SmoothingMode     = SmoothingMode.AntiAlias;
-        e.Graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
-        float cx = Width / 2f, cy = Height / 2f;
-        e.Graphics.TranslateTransform(cx, cy);
-        e.Graphics.RotateTransform(_angle);
-        e.Graphics.TranslateTransform(-cx, -cy);
-        string text = "\u21BA";
-        var sz = e.Graphics.MeasureString(text, Font);
-        e.Graphics.DrawString(text, Font, new SolidBrush(ForeColor),
-            (Width - sz.Width) / 2f, (Height - sz.Height) / 2f);
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        // With double buffering every pixel outside the rounded path needs a base color.
+        g.Clear(Surround.IsEmpty ? Parent.BackColor : Surround);
+        var color = Enabled ? BackColor : Color.FromArgb(33,42,57);
+        if (Enabled && hover) color = down ? ControlPaint.Dark(color, .12f) : (HoverFill.IsEmpty ? ControlPaint.Light(color, .14f) : HoverFill);
+        var rect = new Rectangle(1,1,Width-2,Height-2);
+        using (var path = Round(rect, Math.Max(6, (int)Math.Round(Height * .38))))
+        using (var brush = new SolidBrush(color))
+        {
+            g.FillPath(brush, path);
+            if (Focused && ShowFocusCues) g.DrawPath(Pens.White, path);
+        }
+        var ink = Enabled ? ForeColor : Color.FromArgb(139,155,177);
+        TextRenderer.DrawText(g, Text, Font, ClientRectangle, ink,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
+}
 
-    protected override void OnMouseEnter(EventArgs e) { BackColor = Color.FromArgb(55, 55, 55); Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { BackColor = Color.FromArgb(25, 25, 25); Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnMouseDown(MouseEventArgs e) { BackColor = Color.FromArgb(70, 70, 70); Invalidate(); base.OnMouseDown(e); }
-    protected override void OnMouseUp(MouseEventArgs e)   { BackColor = Color.FromArgb(55, 55, 55); Invalidate(); base.OnMouseUp(e); }
+class LogButton : SurfaceButton
+{
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        g.ScaleTransform(Width/32f,Height/32f);
+        using (var pen = new Pen(ForeColor, 1.3f))
+        using (var frame = Round(new Rectangle(10,9,12,14),3))
+        {
+            g.DrawPath(pen,frame);
+            for (int i=0;i<3;i++) g.DrawLine(pen,13,13+3*i,19-i,13+3*i);
+        }
+    }
+}
+
+class ReloadButton : SurfaceButton
+{
+    public float Angle { get; set; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        g.TranslateTransform(Width/2f, Height/2f);
+        g.RotateTransform(Angle);
+        g.ScaleTransform(Height/32f, Height/32f);
+        using (var pen = new Pen(ForeColor, 1.6f))
+        {
+            g.DrawArc(pen, -6,-6,12,12, -52,300);
+            g.DrawLines(pen,new[] { new PointF(1,-9), new PointF(-2,-5.6f), new PointF(1,-2.6f) });
+        }
+    }
+}
+
+class NightMenu : ToolStripProfessionalRenderer
+{
+    class Palette : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground { get { return Color.FromArgb(29,37,50); } }
+        public override Color MenuBorder { get { return Color.FromArgb(55,68,88); } }
+        public override Color MenuItemBorder { get { return MenuItemSelected; } }
+        public override Color MenuItemSelected { get { return Color.FromArgb(51,69,94); } }
+        public override Color ImageMarginGradientBegin { get { return ToolStripDropDownBackground; } }
+        public override Color ImageMarginGradientMiddle { get { return ToolStripDropDownBackground; } }
+        public override Color ImageMarginGradientEnd { get { return ToolStripDropDownBackground; } }
+        public override Color CheckBackground { get { return MenuItemSelected; } }
+    }
+    public NightMenu() : base(new Palette()) { RoundedEdges = false; }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    { e.TextColor = e.Item.Enabled ? Color.WhiteSmoke : Color.Gray; base.OnRenderItemText(e); }
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+    { e.ArrowColor = Color.LightSteelBlue; base.OnRenderArrow(e); }
 }
 
 public class AIControlForm : Form
@@ -107,13 +181,176 @@ public class AIControlForm : Form
     System.Windows.Forms.Timer spinTimer;
     List<string> guiLog = new List<string>();
 
-    static Color BG     = Color.FromArgb(25, 25, 25);
-    static Color FG     = Color.White;
-    static Color GREEN  = Color.FromArgb(50, 205, 50);
-    static Color RED    = Color.FromArgb(220, 60, 60);
-    static Color YELLOW = Color.FromArgb(255, 215, 0);
-    static Color ORANGE = Color.FromArgb(255, 165, 0);
-    static Color BTNBG  = Color.FromArgb(55, 55, 55);
+    static readonly Color BG = Color.FromArgb(15,20,29), FG = Color.FromArgb(238,243,252),
+        PANEL = Color.FromArgb(25,33,46), BTNBG = Color.FromArgb(40,52,71), MUTED = Color.FromArgb(157,173,197),
+        GREEN = Color.FromArgb(87,221,175), RED = Color.FromArgb(255,135,143), YELLOW = Color.Gold,
+        ORANGE = Color.FromArgb(255,194,99), BLUE = Color.FromArgb(69,100,224);
+    readonly ToolTip hints = new ToolTip();
+    Label summary, agentStatus;
+    Button startupShortcut;
+    const int HeaderHeight = 70;
+    const int DashboardHeight = 438;
+    const int DashboardWidth = 414;
+    const int ActionHeight = 34;
+
+    [DllImport("user32.dll")]
+    static extern bool ReleaseCapture();
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    void MoveDashboard(object sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        var point = Control.MousePosition;
+        if (PointToClient(point).Y >= HeaderHeight * ClientSize.Height / DashboardHeight) return;
+        ReleaseCapture();
+        // Pass the drag to Windows so moving the window works across monitors.
+        SendMessage(Handle, 0x00A1, (IntPtr)2,
+            (IntPtr)unchecked((point.Y << 16) | (point.X & 0xffff)));
+    }
+
+    void BuildHeader()
+    {
+        var brand = MakeLabel("LOCAL AI",new Font("Segoe UI Semibold",8f),MUTED,16,10);
+        var heading = MakeLabel("Services",new Font("Segoe UI Semibold",15f),FG,15,30);
+        var artwork = new PictureBox { Location = new Point(103,15), Size = new Size(40,40),
+            SizeMode = PictureBoxSizeMode.Zoom, BackColor = BG, AccessibleName = "Excavator" };
+        using (var stream = OpenArtwork(null))
+        using (var source = Image.FromStream(stream))
+            artwork.Image = new Bitmap(source);
+        artwork.Disposed += (s,e) => artwork.Image.Dispose();
+        summary = MakeLabel("Checking…",Font,MUTED,164,23);
+        summary.AutoSize = false;
+        summary.Size = new Size(148,24);
+        summary.TextAlign = ContentAlignment.MiddleRight;
+        var minimize = MakeBtn("\uE921",new Font("Segoe MDL2 Assets",9f),34,34,326,18,BG);
+        var close = MakeBtn("\uE8BB",new Font("Segoe MDL2 Assets",9f),34,34,366,18,BG);
+        minimize.AccessibleName = "Minimize to tray";
+        close.AccessibleName = "Close to tray";
+        hints.SetToolTip(minimize,minimize.AccessibleName);
+        hints.SetToolTip(close,close.AccessibleName);
+        close.HoverFill = Color.FromArgb(178,47,67);
+        minimize.Click += (s,e) => WindowState = FormWindowState.Minimized;
+        close.Click += (s,e) => Close();
+        MouseDown += MoveDashboard;
+        foreach (Control item in new Control[]{brand,heading,artwork,summary}) item.MouseDown += MoveDashboard;
+        Controls.AddRange(new Control[]{brand,heading,artwork,summary,minimize,close});
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.ScaleTransform(ClientSize.Width/(float)DashboardWidth, ClientSize.Height/(float)DashboardHeight);
+        using (var edge = new Pen(Color.FromArgb(50,63,82)))
+            g.DrawRectangle(edge,0,0,DashboardWidth-1,DashboardHeight-1);
+        g.TranslateTransform(0,HeaderHeight);
+        using (var fill = new SolidBrush(PANEL))
+        using (var outline = new Pen(Color.FromArgb(39,50,68)))
+        {
+            foreach (var box in new[]{ new Rectangle(14,0,386,232), new Rectangle(14,242,386,60) })
+            using (var path = SurfaceButton.Round(box,22))
+            { g.FillPath(fill,path); g.DrawPath(outline,path); }
+            for (int i=1; i<4; i++) g.DrawLine(outline,28,58*i,386,58*i);
+        }
+        int y = 29;
+        foreach (var status in new[]{statusSwap,statusWeb,statusComfy,statusMcp})
+        {
+            if (status != null)
+            using (var dot = new SolidBrush(status.ForeColor))
+            {
+                using (var halo = new SolidBrush(Color.FromArgb(25,status.ForeColor)))
+                    g.FillEllipse(halo,25,y-8,16,16);
+                g.FillEllipse(dot,29,y-4,8,8);
+            }
+            y += 58;
+        }
+    }
+
+    void AddService(string name, int row, out Label label, out Label status, out ReloadButton reload,
+                    out Button open, out Button toggle, out Button logs)
+    {
+        int y = HeaderHeight + row * 58;
+        label = MakeLabel(name, new Font("Segoe UI Semibold",10f), FG,47,y+7);
+        status = MakeLabel("Off",new Font("Segoe UI",8.5f),MUTED,47,y+30);
+        status.ForeColorChanged += (s,e) => Invalidate();
+        reload = new ReloadButton { Size = new Size(ActionHeight,ActionHeight), Location = new Point(158,y+12), Surround = PANEL,
+            ForeColor = MUTED, BackColor = PANEL, AccessibleName = "Reload " + name };
+        hints.SetToolTip(reload,reload.AccessibleName);
+        open = CardButton("Open",70,199,y+12,BTNBG);
+        open.Enabled = false;
+        toggle = CardButton("Start",70,276,y+12,Color.FromArgb(27,65,64));
+        toggle.ForeColor = GREEN;
+        logs = new LogButton { Size = new Size(ActionHeight,ActionHeight), Location = new Point(353,y+12), BackColor = PANEL, Surround = PANEL };
+        logs.AccessibleName = name + " log";
+        logs.ForeColor = MUTED;
+        hints.SetToolTip(logs,logs.AccessibleName);
+        Controls.AddRange(new Control[]{label,status,reload,open,toggle,logs});
+    }
+
+    SurfaceButton CardButton(string text,int width,int x,int y,Color fill)
+    {
+        var button = MakeBtn(text,Font,width,ActionHeight,x,y,fill);
+        button.Surround = PANEL;
+        return button;
+    }
+
+    void BuildDashboard()
+    {
+        SuspendLayout();
+        DoubleBuffered = true;
+        AutoScaleDimensions = new SizeF(96,96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = new Font("Segoe UI",9f);
+        FormBorderStyle = FormBorderStyle.None;
+        ClientSize = new Size(DashboardWidth,DashboardHeight);
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = BG;
+        ForeColor = FG;
+        BuildHeader();
+        AddService("llama-swap",0,out lblSwap,out statusSwap,out btnReloadSwap,out btnOpenSwap,out btnSwap,out btnLogsSwap);
+        AddService("Open WebUI",1,out lblWeb,out statusWeb,out btnReloadWeb,out btnOpenWeb,out btnWeb,out btnLogsWeb);
+        AddService("ComfyUI",2,out lblComfy,out statusComfy,out btnReloadComfy,out btnOpenComfy,out btnComfy,out btnLogsComfy);
+        AddService("MCP",3,out lblMcp,out statusMcp,out btnReloadMcp,out btnOpenMcp,out btnMcp,out btnLogsMcp);
+        lblMcp.Cursor = Cursors.Hand;
+        hints.SetToolTip(lblMcp,"Wrap models with MCP");
+        lblOpenCode = MakeLabel("Coding agents",new Font("Segoe UI Semibold",10f),FG,26,HeaderHeight+250);
+        agentStatus = MakeLabel("WSL | PS",new Font("Segoe UI",8.5f),MUTED,26,HeaderHeight+273);
+        startupShortcut = CardButton("Startup",95,189,HeaderHeight+255,BTNBG);
+        startupShortcut.Click += (s,e) => { if (pendingLaunch == null) ShowStartup(); else CancelLaunch(); };
+        btnLaunchOpenCode = CardButton("Launch",95,292,HeaderHeight+255,BLUE);
+        btnAll = MakeBtn("Start All",Font,109,ActionHeight,14,HeaderHeight+316,BTNBG);
+        btnAll.ForeColor = GREEN;
+        btnStop = MakeBtn("Stop All",Font,109,ActionHeight,131,HeaderHeight+316,BTNBG);
+        btnStop.ForeColor = RED;
+        hints.SetToolTip(btnStop,"Right-click for exit and WSL options");
+        btnReloadAll = MakeBtn("Reload All",Font,109,ActionHeight,248,HeaderHeight+316,BTNBG);
+        btnSettings = MakeBtn("\uE713",new Font("Segoe MDL2 Assets",12f),ActionHeight,ActionHeight,365,HeaderHeight+316,BTNBG);
+        btnSettings.AccessibleName = "Settings";
+        hints.SetToolTip(btnSettings,"Settings and logs");
+        Controls.AddRange(new Control[]{lblOpenCode,agentStatus,startupShortcut,btnLaunchOpenCode,
+            btnAll,btnStop,btnReloadAll,btnSettings});
+        ResumeLayout(true);
+        var wa = Screen.PrimaryScreen.WorkingArea;
+        Location = new Point(Math.Max(wa.Left,wa.Right-Width-16),Math.Max(wa.Top,wa.Bottom-Height-16));
+    }
+
+    static Label MakeLabel(string text, Font f, Color color, int x, int y)
+    {
+        return new Label { Text = text, Font = f, ForeColor = color, BackColor = Color.Transparent,
+            AutoSize = true, Location = new Point(x,y) };
+    }
+    static SurfaceButton MakeBtn(string text, Font f, int w, int h, int x, int y, Color bg)
+    {
+        return new SurfaceButton { Text = text, Font = f, Size = new Size(w,h), Location = new Point(x,y),
+            BackColor = bg, ForeColor = FG };
+    }
+    static ContextMenuStrip NewMenu()
+    {
+        return new ContextMenuStrip { Renderer = new NightMenu(), Font = new Font("Segoe UI",9.5f) };
+    }
 
     readonly ManagerSettings settings;
     const string SWAP_LOG_WSL = "/tmp/llama-swap.log";
@@ -132,79 +369,7 @@ public class AIControlForm : Form
         Text = "Local AI";
         windowIcon = CreateExcavatorIcon(GREEN);
         Icon = windowIcon;
-        ClientSize = new Size(320, 276);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
-        StartPosition = FormStartPosition.Manual;
-        var wa = Screen.PrimaryScreen.WorkingArea;
-        Location = new Point(wa.Right - 340, wa.Bottom - 284);
-        BackColor = BG;
-        ForeColor = FG;
-
-        Font font    = new Font("Segoe UI", 9.5f);
-        Font fontSt  = new Font("Segoe UI", 8f);
-        Font fontBtn = new Font("Segoe UI", 9f);
-        Color OPENBG = Color.FromArgb(35, 70, 140);
-
-        // Row 1 — llama-swap (y=10)
-        // layout: ↺ | Open | Start/Stop | ☰
-        lblSwap       = MakeLabel("llama-swap", font, FG, 14, 10);
-        statusSwap    = MakeStatusLabel(14, 27, fontSt);
-        btnReloadSwap = MakeReloadBtn(110, 10);
-        btnOpenSwap   = MakeBtn("Open",  fontBtn, 48, 26, 136, 10, OPENBG);
-        btnSwap       = MakeBtn("Start", fontBtn, 68, 26, 188, 10, BTNBG);
-        btnLogsSwap   = MakeLogsBtn(282, 10);
-
-        // Row 2 — Open WebUI (y=54)
-        lblWeb       = MakeLabel("Open WebUI", font, FG, 14, 54);
-        statusWeb    = MakeStatusLabel(14, 71, fontSt);
-        btnReloadWeb = MakeReloadBtn(110, 54);
-        btnOpenWeb   = MakeBtn("Open",  fontBtn, 48, 26, 136, 54, OPENBG);
-        btnWeb       = MakeBtn("Start", fontBtn, 68, 26, 188, 54, BTNBG);
-        btnLogsWeb   = MakeLogsBtn(282, 54);
-
-        // Row 3 — ComfyUI (y=98)
-        lblComfy       = MakeLabel("ComfyUI", font, FG, 14, 98);
-        statusComfy    = MakeStatusLabel(14, 115, fontSt);
-        btnReloadComfy = MakeReloadBtn(110, 98);
-        btnOpenComfy   = MakeBtn("Open",  fontBtn, 48, 26, 136, 98, OPENBG);
-        btnComfy       = MakeBtn("Start", fontBtn, 68, 26, 188, 98, BTNBG);
-        btnLogsComfy   = MakeLogsBtn(282, 98);
-
-        // Row 4 — official filesystem bridge (y=142)
-        lblMcp       = MakeLabel("MCP", font, FG, 14, 142);
-        lblMcp.Cursor = Cursors.Hand;
-        statusMcp    = MakeStatusLabel(14, 159, fontSt);
-        btnReloadMcp = MakeReloadBtn(110, 142);
-        btnOpenMcp   = MakeBtn("Open",  fontBtn, 48, 26, 136, 142, OPENBG);
-        btnMcp       = MakeBtn("Start", fontBtn, 68, 26, 188, 142, BTNBG);
-        var wrapTip = new ToolTip();
-        wrapTip.SetToolTip(lblMcp, "Click for MCP options");
-        btnLogsMcp   = MakeLogsBtn(282, 142);
-
-        lblOpenCode = MakeLabel("Coding agents", font, FG, 14, 186);
-        var openCodeStatus = MakeStatusLabel(14, 203, fontSt);
-        openCodeStatus.Text = "WSL | PS";
-        openCodeStatus.ForeColor = Color.FromArgb(170, 170, 170);
-        btnLaunchOpenCode = MakeBtn("Launch", fontBtn, 120, 26, 136, 186, OPENBG);
-
-        var sep = new Label { BorderStyle = BorderStyle.Fixed3D, Size = new Size(296, 2), Location = new Point(12, 224) };
-
-        // Bottom row: Start All | Stop All | Reload All | Settings
-        btnAll       = MakeBtn("Start All",  fontBtn, 80, 28, 12,  232, Color.FromArgb(35, 110, 35));
-        btnStop      = MakeBtn("Stop All",   fontBtn, 80, 28, 102, 232, Color.FromArgb(140, 35, 35));
-        btnReloadAll = MakeBtn("Reload All", fontBtn, 86, 28, 192, 232, Color.FromArgb(130, 90, 0));
-        btnSettings  = MakeBtn("⚙", fontBtn, 28, 28, 282, 232, BTNBG);
-        btnSettings.AccessibleName = "Settings";
-
-        Controls.AddRange(new Control[] {
-            lblSwap, statusSwap, btnReloadSwap, btnLogsSwap, btnOpenSwap, btnSwap,
-            lblWeb, statusWeb, btnReloadWeb, btnLogsWeb, btnOpenWeb, btnWeb,
-            lblComfy, statusComfy, btnReloadComfy, btnLogsComfy, btnOpenComfy, btnComfy,
-            lblMcp, statusMcp, btnReloadMcp, btnLogsMcp, btnOpenMcp, btnMcp,
-            lblOpenCode, openCodeStatus, btnLaunchOpenCode,
-            sep, btnAll, btnStop, btnSettings, btnReloadAll
-        });
+        BuildDashboard();
 
         btnSwap.Click  += (s, e) => { reloadingSwap = false;  if (btnSwap.Text == "Start") DoStart("swap");   else DoStop("swap"); };
         btnWeb.Click   += (s, e) => { reloadingWeb = false;   if (btnWeb.Text == "Start") DoStart("web");     else DoStop("web"); };
@@ -215,7 +380,7 @@ public class AIControlForm : Form
         btnOpenWeb.Click   += (s, e) => Process.Start("http://localhost:3000");
         btnOpenComfy.Click += (s, e) => Process.Start("http://localhost:8188");
         btnOpenMcp.Click += (s, e) => Process.Start("http://127.0.0.1:8790/");
-        var launcherMenu = new ContextMenuStrip();
+        var launcherMenu = NewMenu();
         AddAgentLaunchItem(launcherMenu, "OpenCode", "opencode");
         AddAgentLaunchItem(launcherMenu, "Hermes", "hermes");
         AddAgentLaunchItem(launcherMenu, "Codex", "codex");
@@ -228,7 +393,7 @@ public class AIControlForm : Form
         btnReloadMcp.Click += (s, e) => { DoStop("mcp"); DoStart("mcp"); };
         btnAll.Click       += (s, e) => { DoStart("swap"); DoStart("web"); DoStart("comfy"); DoStart("mcp"); };
         btnStop.Click      += (s, e) => StopAllServices();
-        var stopMenu = new ContextMenuStrip();
+        var stopMenu = NewMenu();
         stopMenu.Items.Add("Stop All", null, (s, e) => StopAllServices());
         stopMenu.Items.Add("Stop All && Exit Manager", null, (s, e) => StopAndExit());
         stopMenu.Items.Add("Stop All, Exit Manager + WSL", null, (s, e) => CheckBeforeWslShutdown());
@@ -260,7 +425,7 @@ public class AIControlForm : Form
         SetupTray();
         Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) { Hide(); ShowInTaskbar = false; } };
         FormClosing += (s, e) => { if (!exitForReal) { e.Cancel = true; Hide(); ShowInTaskbar = false; } };
-        FormClosed  += (s, e) => { timer.Stop(); spinTimer.Stop(); tray.Visible = false; tray.Dispose(); if (trayIcon != null) trayIcon.Dispose(); if (windowIcon != null) windowIcon.Dispose(); };
+        FormClosed  += (s, e) => { CancelLaunch(); hints.Dispose(); timer.Stop(); spinTimer.Stop(); tray.Visible = false; tray.Dispose(); if (trayIcon != null) trayIcon.Dispose(); if (windowIcon != null) windowIcon.Dispose(); };
 
         GUILog("GUI started");
         CheckServicesAsync();
@@ -301,7 +466,7 @@ public class AIControlForm : Form
         f.ForeColor = FG;
         var tb = new TextBox();
         tb.Multiline = true; tb.ReadOnly = true; tb.ScrollBars = ScrollBars.Vertical;
-        tb.Dock = DockStyle.Fill; tb.BackColor = Color.FromArgb(35, 35, 35); tb.ForeColor = FG;
+        tb.Dock = DockStyle.Fill; tb.BackColor = PANEL; tb.ForeColor = FG;
         tb.Font = new Font("Consolas", 9f);
         tb.Text = string.Join("\r\n", guiLog.ToArray());
         tb.SelectionStart = tb.Text.Length;
@@ -326,7 +491,7 @@ public class AIControlForm : Form
             var label = new Label { Text = "API key (optional)", Location = new Point(12, 12),
                 Size = new Size(420, 20), ForeColor = FG };
             var keyBox = new TextBox { Location = new Point(12, 34), Size = new Size(430, 24),
-                PasswordChar = '*' };
+                BackColor = BTNBG, ForeColor = FG, PasswordChar = '*' };
             var skipKey = new CheckBox { Text = "Continue without a key using local sign-in",
                 Location = new Point(12, 66), Size = new Size(420, 24), ForeColor = FG,
                 BackColor = BG, AutoSize = false };
@@ -421,58 +586,6 @@ public class AIControlForm : Form
             "Wrap all Open WebUI models with MCP and Prefill Injection?",
             "Confirm model wrapping", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (answer == DialogResult.Yes) WrapAllModels();
-    }
-
-    Label MakeStatusLabel(int x, int y, Font f)
-    {
-        return new Label { Text = "Off", Font = f, ForeColor = RED,
-            Location = new Point(x, y), AutoSize = true, BackColor = Color.Transparent };
-    }
-
-    Label MakeLabel(string text, Font f, Color c, int x, int y)
-    {
-        return new Label { Text = text, Font = f, ForeColor = c, Location = new Point(x, y), AutoSize = true };
-    }
-
-    Button MakeBtn(string text, Font f, int w, int h, int x, int y, Color bg)
-    {
-        var b = new Button();
-        b.Text = text; b.Font = f; b.Size = new Size(w, h); b.Location = new Point(x, y);
-        b.FlatStyle = FlatStyle.Flat; b.BackColor = bg; b.ForeColor = FG;
-        return b;
-    }
-
-    Button MakeLogsBtn(int x, int y, int h = 26)
-    {
-        var b = new Button();
-        b.Text = "\U0001F4CB";
-        b.Font = new Font("Segoe UI Emoji", 9f);
-        b.Size = new Size(22, h);
-        b.Location = new Point(x, y);
-        b.FlatStyle = FlatStyle.Flat;
-        b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(55, 55, 55);
-        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(70, 70, 70);
-        b.BackColor = BG;
-        b.ForeColor = Color.FromArgb(150, 150, 150);
-        b.Cursor = Cursors.Hand;
-        b.Padding = new Padding(0);
-        return b;
-    }
-
-    ReloadButton MakeReloadBtn(int x, int y)
-    {
-        var b = new ReloadButton();
-        b.Font = new Font("Segoe UI", 12f);
-        b.Size = new Size(22, 26);
-        b.Location = new Point(x, y);
-        b.FlatStyle = FlatStyle.Flat;
-        b.FlatAppearance.BorderSize = 0;
-        b.BackColor = BG;
-        b.ForeColor = Color.FromArgb(150, 150, 150);
-        b.Cursor = Cursors.Hand;
-        b.Padding = new Padding(0);
-        return b;
     }
 
     Process RunWSL(params string[] args)
@@ -615,6 +728,7 @@ public class AIControlForm : Form
 
     void DoStop(string svc)
     {
+        if (svc == "swap") CancelLaunch();
         if (svc == "swap")
         {
             GUILog("llama-swap stopping");
@@ -758,6 +872,9 @@ public class AIControlForm : Form
 
     void UpdateUI(bool s, bool w, bool c, bool m)
     {
+        int count = (s?1:0)+(w?1:0)+(c?1:0)+(m?1:0);
+        summary.Text = count + " of 4 running";
+        summary.ForeColor = count > 0 ? GREEN : MUTED;
         UpdateSvc(s, swapProc, statusSwap, btnSwap, btnOpenSwap, ref reloadingSwap, "llama-swap");
         UpdateSvc(w, webProc, statusWeb, btnWeb, btnOpenWeb, ref reloadingWeb, "Open WebUI");
         UpdateSvc(c, comfyProc, statusComfy, btnComfy, btnOpenComfy, ref reloadingComfy, "ComfyUI");
@@ -805,9 +922,11 @@ public class AIControlForm : Form
         }
         else
         {
-            statusLbl.Text = (proc != null) ? "Crashed" : "Off"; statusLbl.ForeColor = RED;
+            statusLbl.Text = (proc != null) ? "Crashed" : "Off"; statusLbl.ForeColor = proc != null ? RED : MUTED;
             btn.Text = "Start"; btn.Enabled = true; btnOpen.Enabled = false;
         }
+        btn.BackColor = btn.Text == "Start" ? Color.FromArgb(27,65,64) : BTNBG;
+        btn.ForeColor = btn.Text == "Start" ? GREEN : FG;
         if (statusLbl.Text != prev) GUILog(name + ": " + prev + " -> " + statusLbl.Text);
     }
 
@@ -872,7 +991,7 @@ public class AIControlForm : Form
         }
         catch (Exception ex) { GUILog("Could not load coding agent settings: " + ex.Message); }
 
-        var menu = new ContextMenuStrip();
+        var menu = NewMenu();
         var agents = new ToolStripMenuItem("Coding agents");
         AddAgentHostMenu(agents, "OpenCode", "opencode");
         AddAgentHostMenu(agents, "Hermes", "hermes");
@@ -888,6 +1007,9 @@ public class AIControlForm : Form
             "/tmp/mcp-configurator.log", Path.Combine(Path.GetTempPath(), "mcp-configurator.log")));
         menu.Items.Add(agents);
         menu.Items.Add(logs);
+        menu.Items.Add("Agent startup…", null, (s,e) => ShowStartup());
+        try { startup = StartupConfig.Load(StartupPath); }
+        catch (Exception) { GUILog("Could not load agent-startup.json. Automatic startup disabled."); }
         btnSettings.ContextMenuStrip = menu;
         btnSettings.Click += (s, e) => menu.Show(btnSettings, new Point(0, btnSettings.Height));
     }
@@ -954,8 +1076,414 @@ public class AIControlForm : Form
         };
     }
 
-    void LaunchCodingAgent(string agent, string command)
+    static readonly string[] Commands = { "opencode", "hermes", "codex", "claude" };
+    static readonly string[] AgentNames = { "OpenCode", "Hermes", "Codex", "Claude Code" };
+    static readonly string[] Backends = { "llama-swap", "Ollama", "Custom" };
+    public class StartupChoice
     {
+        public bool Enabled { get; set; }
+        public string Backend { get; set; }
+        public StartupChoice() { Backend = "llama-swap"; }
+    }
+    public class StartupConfig
+    {
+        public Dictionary<string,StartupChoice> Agents { get; set; }
+        public string Executable { get; set; }
+        public string Arguments { get; set; }
+        public string HealthUrl { get; set; }
+        public StartupConfig()
+        {
+            Agents = new Dictionary<string,StartupChoice>();
+            foreach (var command in Commands) Agents[command] = new StartupChoice();
+            HealthUrl = "http://127.0.0.1:8000/health";
+        }
+        public static StartupConfig Load(string path)
+        {
+            if (!File.Exists(path)) return new StartupConfig();
+            var data = new JavaScriptSerializer().Deserialize<StartupConfig>(File.ReadAllText(path));
+            if (data == null || data.Agents == null) throw new InvalidDataException();
+            foreach (string command in Commands)
+            {
+                StartupChoice choice;
+                if (!data.Agents.TryGetValue(command,out choice) || choice == null ||
+                    Array.IndexOf(Backends,choice.Backend) < 0) data.Agents[command] = new StartupChoice();
+            }
+            return data;
+        }
+        public void Save(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(temp,new JavaScriptSerializer().Serialize(this));
+            if (File.Exists(path)) File.Replace(temp,path,null);
+            else File.Move(temp,path);
+        }
+        public Uri CustomUri()
+        {
+            Uri url;
+            if (!Uri.TryCreate(HealthUrl,UriKind.Absolute,out url) || url.Scheme != "http" ||
+                !(url.Host == "127.0.0.1" || url.Host == "localhost") || url.Port < 1 ||
+                url.UserInfo != "" || url.Query != "" || url.Fragment != "")
+                throw new InvalidDataException("Use a local HTTP address such as http://127.0.0.1:8000/health.");
+            return url;
+        }
+        public void CheckCustom()
+        {
+            CustomUri();
+            if (String.IsNullOrWhiteSpace(Executable) || !System.Text.RegularExpressions.Regex.IsMatch(
+                Executable,@"^[a-zA-Z]:\\.+\.exe$",System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                || !File.Exists(Executable))
+                throw new InvalidDataException("Choose a local .exe for the custom backend.");
+        }
+    }
+
+    static string StartupPath { get { return Path.Combine(Path.GetDirectoryName(AgentSettingsPath),"agent-startup.json"); } }
+    StartupConfig startup = new StartupConfig();
+    void ShowStartup()
+    {
+        using (var dialog = new StartupDialog(startup))
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            try { dialog.Value.Save(StartupPath); startup = dialog.Value; GUILog("Agent startup preferences saved"); }
+            catch (Exception) { MessageBox.Show(this,"Could not save startup settings to " + StartupPath); }
+        }
+    }
+
+    class StartupDialog : Form
+    {
+        public StartupConfig Value { get; private set; }
+        readonly CheckBox all;
+        readonly ComboBox common;
+        readonly CheckBox[] enabled = new CheckBox[Commands.Length];
+        readonly ComboBox[] backend = new ComboBox[Commands.Length];
+        readonly Panel rows, footer;
+        readonly Button expand;
+        bool syncing;
+        class BackendBox : ComboBox
+        {
+            public BackendBox()
+            {
+                DrawMode = DrawMode.OwnerDrawFixed;
+                ItemHeight = 23;
+            }
+            protected override void OnDrawItem(DrawItemEventArgs e)
+            {
+                bool highlight = (e.State & DrawItemState.Selected) != 0;
+                using (var fill = new SolidBrush(highlight ? BLUE : BTNBG)) e.Graphics.FillRectangle(fill,e.Bounds);
+                var r = e.Bounds;
+                r.X += 6;
+                if (e.Index >= 0) TextRenderer.DrawText(e.Graphics,Items[e.Index].ToString(),Font,r,FG,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
+        ComboBox BackendList(int x,int y)
+        {
+            var box = new BackendBox { Location = new Point(x,y), Width = 162, FlatStyle = FlatStyle.Flat,
+                BackColor = BTNBG, ForeColor = FG, DropDownStyle = ComboBoxStyle.DropDownList };
+            box.Items.AddRange(Backends);
+            return box;
+        }
+        class AgentCheck : CheckBox
+        {
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                // The buffer can contain pixels from a previously painted control.
+                g.Clear(Parent == null ? BackColor : Parent.BackColor);
+                int size = Math.Max(14,Font.Height-2);
+                int top = (Height-size)/2;
+                using (var path = SurfaceButton.Round(new Rectangle(1,top,size,size),6))
+                using (var fill = new SolidBrush(Checked ? BLUE : BTNBG))
+                using (var border = new Pen(Checked ? BLUE : MUTED))
+                using (var mark = new Pen(Color.White,2f))
+                {
+                    g.FillPath(fill,path);
+                    g.DrawPath(border,path);
+                    int mid = Height/2;
+                    if (CheckState == CheckState.Indeterminate) g.DrawLine(mark,4,mid,size-2,mid);
+                    else if (Checked) g.DrawLines(mark,new[]{new Point(4,mid),new Point(size/2,mid+3),new Point(size-2,mid-3)});
+                }
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(size+10,0,Width-size-10,Height),
+                    FG,TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,ClientRectangle,FG,BackColor);
+            }
+        }
+        CheckBox Toggle(string text,int x,int y)
+        {
+            return new AgentCheck { Text = text, Location = new Point(x,y), Size = new Size(180,23),
+                ForeColor = FG, Cursor = Cursors.Hand, FlatStyle = FlatStyle.Standard };
+        }
+        public StartupDialog(StartupConfig source)
+        {
+            Value = new StartupConfig { Executable = source.Executable, Arguments = source.Arguments, HealthUrl = source.HealthUrl };
+            Text = "Coding agent startup";
+            BackColor = BG; ForeColor = FG; Font = new Font("Segoe UI",9.5f);
+            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96,96);
+            SuspendLayout();
+            ClientSize = new Size(456,414);
+            Controls.Add(MakeLabel("Start a backend on launch",new Font("Segoe UI Semibold",13),FG,16,13));
+            Controls.Add(MakeLabel("Agents keep their own provider and model settings.",Font,MUTED,17,45));
+            all = Toggle("All coding agents",20,83);
+            all.AutoCheck = false;
+            all.Click += (s,e) => {
+                bool next = all.CheckState != CheckState.Checked;
+                foreach (var item in enabled) item.Checked = next;
+            };
+            common = BackendList(222,80);
+            common.AccessibleName = "Set backend for all agents";
+            common.Items.Add("Mixed");
+            common.DropDown += (s,e) => { if (common.SelectedIndex < Backends.Length && common.Items.Count > Backends.Length)
+                common.Items.RemoveAt(Backends.Length); };
+            common.SelectedIndexChanged += (s,e) => {
+                if (syncing) return;
+                int index = common.SelectedIndex;
+                if (index >= 0 && index < Backends.Length)
+                    foreach (var box in backend) box.SelectedIndex = index;
+                RefreshMaster();
+            };
+            expand = MakeBtn("\uE70E",new Font("Segoe MDL2 Assets",10),38,30,399,77,BTNBG);
+            expand.AccessibleName = "Show or hide individual agents";
+            rows = new Panel { Location = new Point(18,119), Size = new Size(420,172), BackColor = PANEL };
+            for (int i=0; i<Commands.Length; i++)
+            {
+                var choice = source.Agents[Commands[i]];
+                enabled[i] = Toggle(AgentNames[i],16,12+i*42);
+                enabled[i].Checked = choice.Enabled;
+                backend[i] = BackendList(204,9+i*42);
+                backend[i].AccessibleName = AgentNames[i] + " backend";
+                backend[i].SelectedItem = choice.Backend;
+                enabled[i].CheckedChanged += (s,e) => RefreshMaster();
+                backend[i].SelectedIndexChanged += (s,e) => RefreshMaster();
+                rows.Controls.AddRange(new Control[]{enabled[i],backend[i]});
+            }
+            footer = new Panel { Location = new Point(18,302), Size = new Size(420,106) };
+            var custom = MakeBtn("Configure custom…",Font,156,34,0,50,BTNBG);
+            custom.Click += (s,e) => EditCustom();
+            var save = MakeBtn("Save",Font,86,34,334,50,BLUE);
+            var cancel = MakeBtn("Cancel",Font,86,34,240,50,BTNBG);
+            cancel.DialogResult = DialogResult.Cancel;
+            save.Click += (s,e) => {
+                for (int i=0; i<Commands.Length; i++)
+                {
+                    string name = (string)backend[i].SelectedItem;
+                    if (enabled[i].Checked && name == "Custom")
+                    {
+                        try { Value.CheckCustom(); }
+                        catch (Exception ex) { MessageBox.Show(this,ex.Message,"Custom backend"); EditCustom(); return; }
+                    }
+                    Value.Agents[Commands[i]] = new StartupChoice { Enabled = enabled[i].Checked, Backend = name };
+                }
+                DialogResult = DialogResult.OK;
+            };
+            footer.Controls.AddRange(new Control[]{custom,save,cancel,
+                MakeLabel("Unchecked agents leave servers alone. Stop All only controls",new Font("Segoe UI",9),MUTED,0,0),
+                MakeLabel("the four services listed on the dashboard.",new Font("Segoe UI",9),MUTED,0,18)});
+            Controls.AddRange(new Control[]{all,common,expand,rows,footer});
+            expand.Click += (s,e) => {
+                bool show = !rows.Visible;
+                int change = show ? rows.Height : -rows.Height;
+                rows.Visible = show;
+                footer.Top += change; Height += change;
+                expand.Text = show ? "\uE70E" : "\uE70D";
+            };
+            AcceptButton = save; CancelButton = cancel;
+            RefreshMaster();
+            ResumeLayout(true);
+        }
+        void RefreshMaster()
+        {
+            syncing = true;
+            int count = 0, same = backend[0].SelectedIndex;
+            for (int i=0; i<enabled.Length; i++)
+            {
+                if (enabled[i].Checked) count++;
+                if (backend[i].SelectedIndex != same) same = Backends.Length;
+            }
+            all.CheckState = count==0 ? CheckState.Unchecked : count==enabled.Length ? CheckState.Checked : CheckState.Indeterminate;
+            if (same == Backends.Length && common.Items.Count == Backends.Length) common.Items.Add("Mixed");
+            common.SelectedIndex = same;
+            syncing = false;
+        }
+        void EditCustom()
+        {
+            using (var dlg = new Form { Text = "Custom backend", StartPosition = FormStartPosition.CenterParent,
+                Font = Font, BackColor = BG, ForeColor = FG, MaximizeBox = false, MinimizeBox = false,
+                FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(510,336) })
+            {
+                var fields = new TextBox[3];
+                var names = new[]{"Windows executable","Arguments (saved as plain text, leave out credentials)","Local health URL (HTTP 2xx when ready)"};
+                for (int i=0;i<3;i++)
+                {
+                    dlg.Controls.Add(MakeLabel(names[i],Font,FG,16,14+i*66));
+                    fields[i] = new TextBox { Location = new Point(18,39+i*66), Width = i==0 ? 378 : 474,
+                        BackColor = BTNBG, ForeColor = FG, BorderStyle = BorderStyle.FixedSingle };
+                    dlg.Controls.Add(fields[i]);
+                }
+                fields[0].Text = Value.Executable;
+                fields[1].Text = Value.Arguments;
+                fields[2].Text = Value.HealthUrl;
+                var browse = MakeBtn("Browse…",Font,88,32,405,34,BTNBG);
+                browse.Click += (s,e) => {
+                    using (var file = new OpenFileDialog { Filter = "Programs (*.exe)|*.exe" })
+                        if (file.ShowDialog(dlg)==DialogResult.OK) fields[0].Text=file.FileName;
+                };
+                var apply = MakeBtn("Apply",Font,90,34,402,284,BLUE);
+                var cancel = MakeBtn("Cancel",Font,90,34,304,284,BTNBG);
+                apply.Click += (s,e) => {
+                    var next = new StartupConfig { Executable=fields[0].Text.Trim(), Arguments=fields[1].Text, HealthUrl=fields[2].Text.Trim() };
+                    try { next.CheckCustom(); }
+                    catch (Exception ex) { MessageBox.Show(dlg,ex.Message,"Custom backend"); return; }
+                    Value = next;
+                    dlg.DialogResult = DialogResult.OK;
+                };
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.AcceptButton = apply; dlg.CancelButton = cancel;
+                dlg.Controls.AddRange(new Control[]{browse,apply,cancel,
+                    MakeLabel("For WSL, choose wsl.exe and pass the executable in Arguments.",Font,MUTED,16,214),
+                    MakeLabel("Example   -d Ubuntu --exec /usr/local/bin/server",Font,MUTED,16,238)});
+                dlg.ShowDialog(this);
+            }
+        }
+    }
+
+    CancellationTokenSource pendingLaunch;
+    readonly Dictionary<string,Process> externalStarts = new Dictionary<string,Process>();
+    void CancelLaunch()
+    {
+        if (pendingLaunch != null) pendingLaunch.Cancel();
+    }
+
+    static bool Ready(string backend, Uri url)
+    {
+        if (backend == "llama-swap") return TestLlamaSwap(url.Port);
+        try
+        {
+            var request = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
+            request.Proxy = null;
+            request.AllowAutoRedirect = false;
+            request.Timeout = request.ReadWriteTimeout = 1000;
+            using (var response = (System.Net.HttpWebResponse)request.GetResponse())
+            {
+                if ((int)response.StatusCode < 200 || (int)response.StatusCode >= 300) return false;
+                if (backend == "Custom") return true;
+                using (var reader = new StreamReader(response.GetResponseStream()))
+                {
+                    var buffer = new char[4096];
+                    int n = reader.ReadBlock(buffer,0,buffer.Length);
+                    var data = new JavaScriptSerializer().DeserializeObject(new string(buffer,0,n)) as Dictionary<string,object>;
+                    object version;
+                    return data != null && data.TryGetValue("version",out version) && !String.IsNullOrWhiteSpace(version as string);
+                }
+            }
+        }
+        catch (Exception) { return false; }
+    }
+
+    static string OllamaExe()
+    {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs","Ollama","ollama.exe");
+        if (File.Exists(path)) return path;
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        {
+            if (String.IsNullOrWhiteSpace(dir) || !Path.IsPathRooted(dir)) continue;
+            string file = Path.Combine(dir,"ollama.exe");
+            if (File.Exists(file)) return file;
+        }
+        throw new FileNotFoundException("Install Ollama for Windows or set up a custom backend.");
+    }
+
+    Process StartBackend(string backend, Uri url, StartupConfig config)
+    {
+        if (backend == "llama-swap")
+        {
+            if (!IsAlive(swapProc)) DoStart("swap");
+            if (swapProc == null) throw new InvalidOperationException("Could not start llama-swap in WSL.");
+            return swapProc;
+        }
+        Process proc;
+        if (externalStarts.TryGetValue(url.AbsoluteUri,out proc) && IsAlive(proc)) return proc;
+        bool custom = backend == "Custom";
+        if (custom) config.CheckCustom();
+        string exe = custom ? config.Executable : OllamaExe();
+        var info = new ProcessStartInfo(exe, custom ? config.Arguments ?? "" : "serve") {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe)
+        };
+        if (!custom) info.EnvironmentVariables["OLLAMA_HOST"] = "127.0.0.1:" + url.Port;
+        proc = Process.Start(info);
+        if (proc == null) throw new InvalidOperationException("Could not start the backend.");
+        externalStarts[url.AbsoluteUri] = proc;
+        return proc;
+    }
+
+    async Task<bool> PrepareAgent(string command)
+    {
+        if (pendingLaunch != null) return false;
+        var config = startup;
+        var choice = config.Agents[command];
+        if (!choice.Enabled) return true;
+        string backend = choice.Backend;
+        pendingLaunch = new CancellationTokenSource();
+        var token = pendingLaunch.Token;
+        btnLaunchOpenCode.Enabled = false;
+        startupShortcut.Text = "Cancel";
+        agentStatus.Text = "Waiting for " + backend;
+        try
+        {
+            var url = backend == "Custom" ? config.CustomUri() : new Uri(backend == "Ollama"
+                ? "http://127.0.0.1:11434/api/version" : "http://127.0.0.1:8080/running");
+            bool ready = await Task.Run(() => Ready(backend,url));
+            if (token.IsCancellationRequested || IsDisposed) return false;
+            if (ready) return true;
+            bool occupied = await Task.Run(() => TestPort(url.Port));
+            if (token.IsCancellationRequested || IsDisposed) return false;
+            Process proc = null;
+            if (!occupied)
+            {
+                GUILog("Starting " + backend + " for " + command);
+                proc = StartBackend(backend,url,config);
+            }
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < 60)
+            {
+                await Task.Delay(450,token);
+                if (await Task.Run(() => Ready(backend,url))) return !token.IsCancellationRequested && !IsDisposed;
+                token.ThrowIfCancellationRequested();
+                if (clock.Elapsed.TotalSeconds >= 4 && ((proc != null && !IsAlive(proc) && proc.ExitCode != 0)
+                    || (occupied && backend == "llama-swap" && !IsAlive(swapProc))))
+                    break;
+            }
+            throw new InvalidOperationException("No healthy response on port " + url.Port +
+                (occupied ? ". The port was already in use." : ". Check the backend settings and logs."));
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested || IsDisposed) return false;
+            GUILog(backend + " was not ready for " + command);
+            var answer = MessageBox.Show(this,backend + " is unavailable.\n" + ex.Message + "\n\nLaunch the agent anyway?",
+                "Backend startup",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+            return answer == DialogResult.Yes && !token.IsCancellationRequested && !IsDisposed;
+        }
+        finally
+        {
+            pendingLaunch.Dispose(); pendingLaunch = null;
+            if (!IsDisposed)
+            {
+                btnLaunchOpenCode.Enabled = true;
+                startupShortcut.Text = "Startup";
+                agentStatus.Text = "WSL | PS";
+            }
+        }
+    }
+
+    async void LaunchCodingAgent(string agent, string command)
+    {
+        if (pendingLaunch != null) return;
         bool useWsl = AgentHost(command) == "WSL";
         string nativeExe = useWsl ? null : FindInstalledCli(command);
         if (!useWsl && nativeExe == null)
@@ -990,9 +1518,17 @@ public class AIControlForm : Form
                 MultiSelect = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 ScrollBars = ScrollBars.Both,
                 AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None, RowTemplate = { Height = 28 } };
-            recent.DefaultCellStyle.BackColor = BTNBG;
+            search.BackColor = BTNBG;
+            search.ForeColor = FG;
+            search.BorderStyle = BorderStyle.FixedSingle;
+            recent.BorderStyle = BorderStyle.None;
+            recent.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            recent.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+            recent.GridColor = BTNBG;
+            recent.BackgroundColor = PANEL;
+            recent.DefaultCellStyle.BackColor = PANEL;
             recent.DefaultCellStyle.ForeColor = FG;
-            recent.DefaultCellStyle.SelectionBackColor = Color.FromArgb(35, 70, 140);
+            recent.DefaultCellStyle.SelectionBackColor = BLUE;
             recent.DefaultCellStyle.SelectionForeColor = FG;
             recent.ColumnHeadersDefaultCellStyle.BackColor = BG;
             recent.ColumnHeadersDefaultCellStyle.ForeColor = FG;
@@ -1003,8 +1539,8 @@ public class AIControlForm : Form
                 MinimumWidth = 150, SortMode = DataGridViewColumnSortMode.NotSortable });
             recent.Columns.Add(new DataGridViewButtonColumn { Name = "Remove", HeaderText = "", Width = 36,
                 ToolTipText = "Remove from Recent", SortMode = DataGridViewColumnSortMode.NotSortable,
-                Text = "-", UseColumnTextForButtonValue = true });
-            var open = MakeBtn("Open", new Font("Segoe UI", 9f), 128, 28, 306, 350, Color.FromArgb(35, 70, 140));
+                Text = "−", FlatStyle = FlatStyle.Flat, UseColumnTextForButtonValue = true });
+            var open = MakeBtn("Open", new Font("Segoe UI", 9f), 128, 28, 306, 350, BLUE);
             var browse = MakeBtn("Browse...", new Font("Segoe UI", 9f), 90, 28, 442, 350, BTNBG);
             var cancel = MakeBtn("Cancel", new Font("Segoe UI", 9f), 88, 28, 540, 350, BTNBG);
             var paths = LoadRecentOpenCodeFolders();
@@ -1086,6 +1622,7 @@ public class AIControlForm : Form
                 "Local AI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        if (!await PrepareAgent(command) || IsDisposed) return;
         try
         {
             Process.Start(useWsl ? WslCliStartInfo(command, selectedPath)
@@ -1334,6 +1871,7 @@ public class AIControlForm : Form
 
     void ExitManager()
     {
+        CancelLaunch();
         exitForReal = true;
         tray.Visible = false;
         Close();
@@ -1348,7 +1886,7 @@ public class AIControlForm : Form
         tray.Visible = true;
         tray.Text = "Local AI";
 
-        var cm = new ContextMenuStrip();
+        var cm = NewMenu();
         cm.Items.Add("Show",        null, (s, e) => ShowFront());
         cm.Items.Add("Start All",   null, (s, e) => { DoStart("swap"); DoStart("web"); DoStart("comfy"); DoStart("mcp"); });
         cm.Items.Add("Stop All",    null, (s, e) => StopAllServices());
@@ -1374,14 +1912,19 @@ public class AIControlForm : Form
         if (previousWindow != null) previousWindow.Dispose();
     }
 
+    static Stream OpenArtwork(string imagePath)
+    {
+        return imagePath == null
+            ? typeof(AIControlForm).Assembly.GetManifestResourceStream("AIControl.Excavator.png")
+            : File.OpenRead(imagePath);
+    }
+
     static Icon CreateExcavatorIcon(Color color, string imagePath = null)
     {
         var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
-        using (var sourceStream = imagePath == null
-            ? typeof(AIControlForm).Assembly.GetManifestResourceStream("AIControl.Excavator.png")
-            : File.OpenRead(imagePath))
-        using (var source = Image.FromStream(sourceStream))
+        using (var stream = OpenArtwork(imagePath))
+        using (var source = Image.FromStream(stream))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;

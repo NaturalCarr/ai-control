@@ -80,13 +80,45 @@ the user’s `.local\bin` folder and the npm application folder. Codex runs
 with `--no-daemon` in PowerShell. WSL launches use your selected distribution
 and include `~/.local/bin` and `~/.opencode/bin` on PATH.
 
-For local Hermes inference, start llama-swap and configure Hermes to use
+To use Hermes with llama-swap, configure Hermes to use
 `http://127.0.0.1:8080/v1` with the exact ID and context length of a model
 served by your router. Hermes uses its own model, credentials and tool
 settings. AI Control opens the CLI on demand.
 
 Host choices and recent projects stay under `%LOCALAPPDATA%\LocalAI`.
 Removing a project from the list leaves its files in place.
+
+### Start a backend with a coding agent
+
+Choose **Startup** beside **Launch**, or open **Settings → Agent startup**.
+Check **All coding agents** to enable every row. Clear it to disable every
+row. A dash means some agents are enabled. The arrow shows or hides their
+individual settings. The top dropdown sets every backend at once. Changing
+the checkbox keeps those backend choices.
+
+For example, select llama-swap for OpenCode and Ollama for Hermes, check
+those two rows, and choose **Save**. Codex and Claude Code can still open
+without starting a server. All four rows start unchecked. Settings live in
+`%LOCALAPPDATA%\LocalAI\agent-startup.json`.
+
+| Backend | What the manager checks |
+| --- | --- |
+| llama-swap | Uses the existing WSL launcher and checks `/running` on port 8080. |
+| Ollama | Checks `/api/version` on port 11434. Starts `ollama.exe serve` on Windows if needed. |
+| Custom | Runs a local executable with the arguments you supply. A successful HTTP response from the specified loopback URL signals readiness. |
+
+**Configure custom** sets one shared executable, argument list and health URL.
+For a WSL server choose `wsl.exe` and supply arguments such as
+`-d Ubuntu --exec /usr/local/bin/server`. Use a health endpoint reachable
+from Windows, such as `http://127.0.0.1:8000/health`. Keep credentials out
+of the arguments and URL. Settings are stored in plain text.
+
+Startup runs after you pick a folder. The manager reuses a healthy server
+and waits up to about a minute for a new one. **Cancel** skips the agent
+launch and leaves the server running. If the check fails, you can open the
+agent anyway. Configure each CLI's provider, endpoint and model separately.
+**Stop All** covers the four dashboard services. Manage Ollama and custom
+servers separately.
 
 ## First-time setup
 
@@ -126,10 +158,13 @@ Right-click **Stop All** to choose what stays running.
 | Stop All, Exit Manager + WSL | Check for open WSL sessions and ask before shutting down every distribution. |
 | Exit Manager | Close the window and tray icon. Leave services, agent terminals and WSL running. |
 
-The window’s **X** hides AI Control in the tray. The tray’s **Exit** does
-the same thing as **Exit Manager**. A CLI session using a local model needs
-llama-swap to stay up. AI Control checks the router’s `/running` response
-so another listener on port 8080 won’t appear as a running model router.
+Drag the header beside **Services** to move the window. Minimize and **X**
+both hide the manager in the tray. Double-click the excavator to restore it.
+The tray’s **Exit** does the same thing as **Exit Manager**.
+
+Keep the backend your agent uses running while the session is active.
+AI Control checks llama-swap’s `/running` response so another listener on
+port 8080 won’t appear as a running model router.
 
 The manager uses exact process-name matching when stopping WSL services. This avoids matching the launcher command itself and is safer than broad command-line matching.
 
