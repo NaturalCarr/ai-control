@@ -2,6 +2,7 @@
   "WslDistro": "Ubuntu",
   "StackWslPath": "/opt/local-ai",
   "ComfyUiWindowsPath": "%USERPROFILE%\\ComfyUI",
+  "HermesWslExecutable": "hermes",
   "OpenCodeWslExecutable": "opencode",
   "McpWindowsShare": "",
   "McpWslMountPoint": "/mnt/local-ai-share"

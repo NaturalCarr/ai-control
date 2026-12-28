@@ -8,7 +8,7 @@ AI Control is a small Windows desktop manager for a local AI stack. It gives you
 - **Open WebUI**: the browser chat interface on port `3000`
 - **ComfyUI**: image and video generation on port `8188`
 - **MCP**: local workspace bridge and configurator
-- **Coding agents**: launch OpenCode in WSL, or the installed Codex and Claude Code Windows CLIs, in a selected project folder
+- **Coding agents**: launch OpenCode, Hermes Agent, Codex or Claude Code in a project folder
 - **Local models**: start a model through llama-swap, watch active services, and stop them when finished
 
 The manager is a Windows Forms application. llama-swap and Open WebUI run under WSL2; ComfyUI runs natively on Windows.
@@ -27,7 +27,7 @@ Model weights are deliberately excluded from Git. Download them separately and u
 ## Requirements
 
 - Windows 10 or 11 (64-bit) with .NET Framework 4.8
-- WSL2 with an installed Linux distribution. The Windows release requires WSL2 for llama-swap, Open WebUI, MCP, and OpenCode.
+- WSL2 with an installed Linux distribution. The Windows release requires WSL2 for llama-swap, Open WebUI, MCP and any CLI set to WSL.
 - The .NET Framework C# compiler (`csc.exe`) if you're building from source. The release EXE is already built.
 - A working llama.cpp build with `llama-server`
 - llama-swap
@@ -36,18 +36,19 @@ Model weights are deliberately excluded from Git. Download them separately and u
 
 ## Build and launch
 
-1. Copy [ai-control.settings.example.json](ai-control.settings.example.json) to
+1. Extract the Windows ZIP or download the EXE and the settings template. For a source build, run `build.bat`.
+2. Copy [ai-control.settings.example.json](ai-control.settings.example.json) to
    `ai-control.settings.json` next to the executable.
-2. Set the distro and folders for your machine. Run `wsl.exe --list --quiet`
+3. Set the distro and folders for your machine. Run `wsl.exe --list --quiet`
    to find the distro name. Leave `WslDistro` blank to use WSL's default.
-3. Download the Windows EXE, extract the release ZIP, or run `build.bat` from a source checkout.
 4. Start `ai-control.exe`. Restart the manager after editing settings.
 
 | Setting | What to enter |
 | --- | --- |
-| `WslDistro` | The distro that runs your local AI services and OpenCode. |
+| `WslDistro` | The distro that runs your local AI services and WSL agents. |
 | `StackWslPath` | An absolute Linux path containing `llama-swap`, its YAML config, and the `owui-venv` environment. |
 | `ComfyUiWindowsPath` | The Windows ComfyUI folder containing `main.py` and `venv`. `%USERPROFILE%` and other environment variables are expanded. |
+| `HermesWslExecutable` | `hermes` by default. Set an absolute Linux executable path for a nonstandard installation. |
 | `OpenCodeWslExecutable` | `opencode` if it is on the distro's non-interactive PATH, or the absolute Linux path to its executable. |
 | `McpWindowsShare` | Optional UNC share for existing MCP setups. Leave it blank if the MCP files are already accessible. |
 | `McpWslMountPoint` | The Linux mount point for that optional share. |
@@ -61,12 +62,31 @@ uses its normal authentication settings.
 The window and tray use the included excavator rendition. See
 [Icon status](docs/icon-status.md) for how the status colors work.
 
-Choose **Coding agents → Launch** and select the CLI you want. Codex and
-Claude Code use their existing Windows configuration and sign-in. Install
-them separately and make the CLI available on PATH. The Codex launcher starts
-its interactive CLI with `--no-daemon`. OpenCode uses the
-configured WSL distribution. The shared picker keeps recent project paths under
-`%LOCALAPPDATA%\LocalAI`. Removing a recent entry only removes it from the list.
+## Launch a coding agent
+
+Choose **Coding agents → Launch**, select an agent and pick a project folder.
+The menu and project picker show the selected host. Use the gear next to
+**Reload All** to change it under **Coding agents** or to open individual logs.
+
+| Agent | Default host | What to install |
+| --- | --- | --- |
+| OpenCode | WSL | OpenCode CLI in your selected distribution |
+| Hermes Agent | WSL | [Hermes Agent](https://github.com/NousResearch/hermes-agent) in that distribution |
+| Codex | PowerShell | Codex CLI for Windows |
+| Claude Code | PowerShell | Claude Code CLI for Windows |
+
+Install each CLI on the host you select. The Windows launcher checks PATH,
+the user’s `.local\bin` folder and the npm application folder. Codex runs
+with `--no-daemon` in PowerShell. WSL launches use your selected distribution
+and include `~/.local/bin` and `~/.opencode/bin` on PATH.
+
+For local Hermes inference, start llama-swap and configure Hermes to use
+`http://127.0.0.1:8080/v1` with the exact ID and context length of a model
+served by your router. Hermes uses its own model, credentials and tool
+settings. AI Control opens the CLI on demand.
+
+Host choices and recent projects stay under `%LOCALAPPDATA%\LocalAI`.
+Removing a project from the list leaves its files in place.
 
 ## First-time setup
 
@@ -84,7 +104,7 @@ The helper scripts use public Hugging Face repositories by default. Set `HF_TOKE
 ## Example setups
 
 - **Local chat.** Serve a GGUF with [llama.cpp](https://github.com/ggml-org/llama.cpp), route it through [llama-swap](https://github.com/mostlygeek/llama-swap), then open the playground from AI Control. Start with the [example router config](config/llama-swap-config.example.yaml). To check the API, run `curl.exe http://localhost:8080/v1/models`.
-- **Local coding.** Point [OpenCode](https://github.com/anomalyco/opencode) at the llama-swap OpenAI-compatible endpoint, `http://localhost:8080/v1`,. Choose a project in AI Control and pick a model ID returned by the router.
+- **Local coding.** Point [OpenCode](https://github.com/anomalyco/opencode) at the llama-swap OpenAI-compatible endpoint, `http://localhost:8080/v1`. Choose a project in AI Control and pick a model ID returned by the router.
 - **Image generation.** Open [ComfyUI](https://github.com/Comfy-Org/ComfyUI) from AI Control. Load a built-in text-to-image template, pick a checkpoint you already have, and queue a test image.
 
 ## Helper scripts
@@ -97,8 +117,19 @@ The helper scripts use public Hugging Face repositories by default. Set `HF_TOKE
 
 ## Service controls
 
-Right-click **Stop All** for the exit options. **Stop All, Exit Manager + WSL** checks running WSL distributions for OpenCode and terminal sessions before stopping anything. If it finds one, save your work and close that session, then retry.
+Right-click **Stop All** to choose what stays running.
 
+| Action | Effect |
+| --- | --- |
+| Stop All | Stop managed services and keep the manager open. |
+| Stop All & Exit Manager | Stop managed services and close AI Control. |
+| Stop All, Exit Manager + WSL | Check for open WSL sessions and ask before shutting down every distribution. |
+| Exit Manager | Close the window and tray icon. Leave services, agent terminals and WSL running. |
+
+The window’s **X** hides AI Control in the tray. The tray’s **Exit** does
+the same thing as **Exit Manager**. A CLI session using a local model needs
+llama-swap to stay up. AI Control checks the router’s `/running` response
+so another listener on port 8080 won’t appear as a running model router.
 
 The manager uses exact process-name matching when stopping WSL services. This avoids matching the launcher command itself and is safer than broad command-line matching.
 

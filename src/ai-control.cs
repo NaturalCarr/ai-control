@@ -13,11 +13,15 @@ using System.Runtime.InteropServices;
 using System.IO;
 using System.Web.Script.Serialization;
 
+[assembly: System.Reflection.AssemblyVersion("0.1.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.1.2.0")]
+
 public sealed class ManagerSettings
 {
     public string WslDistro { get; set; }
     public string StackWslPath { get; set; }
     public string ComfyUiWindowsPath { get; set; }
+    public string HermesWslExecutable { get; set; }
     public string OpenCodeWslExecutable { get; set; }
     public string McpWindowsShare { get; set; }
     public string McpWslMountPoint { get; set; }
@@ -26,6 +30,7 @@ public sealed class ManagerSettings
     {
         StackWslPath = "/opt/local-ai";
         ComfyUiWindowsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ComfyUI");
+        HermesWslExecutable = "hermes";
         OpenCodeWslExecutable = "opencode";
         McpWslMountPoint = "/mnt/local-ai-share";
     }
@@ -39,10 +44,11 @@ public sealed class ManagerSettings
         if (settings == null || string.IsNullOrWhiteSpace(settings.StackWslPath) ||
             !settings.StackWslPath.StartsWith("/") || string.IsNullOrWhiteSpace(settings.ComfyUiWindowsPath) ||
             !Path.IsPathRooted(settings.ComfyUiWindowsPath) ||
+            string.IsNullOrWhiteSpace(settings.HermesWslExecutable) ||
             string.IsNullOrWhiteSpace(settings.OpenCodeWslExecutable) ||
             (!string.IsNullOrWhiteSpace(settings.McpWindowsShare) &&
              (string.IsNullOrWhiteSpace(settings.McpWslMountPoint) || !settings.McpWslMountPoint.StartsWith("/"))))
-            throw new FormatException("Use absolute WSL and Windows folder paths and supply an OpenCode executable.");
+            throw new FormatException("Use absolute WSL and Windows folder paths and supply OpenCode and Hermes command names or executable paths.");
         return settings;
     }
 }
@@ -86,7 +92,7 @@ public class AIControlForm : Form
     Label statusSwap, statusWeb, statusComfy, statusMcp;
     Button btnSwap, btnWeb, btnComfy, btnMcp;
     Button btnOpenSwap, btnOpenWeb, btnOpenComfy, btnOpenMcp;
-    Button btnLogsSwap, btnLogsWeb, btnLogsComfy, btnLogsMcp, btnLogsGui;
+    Button btnLogsSwap, btnLogsWeb, btnLogsComfy, btnLogsMcp, btnSettings;
     Button btnAll, btnStop, btnReloadAll, btnLaunchOpenCode;
     ReloadButton btnReloadSwap, btnReloadWeb, btnReloadComfy, btnReloadMcp;
     System.Windows.Forms.Timer timer;
@@ -178,17 +184,18 @@ public class AIControlForm : Form
 
         lblOpenCode = MakeLabel("Coding agents", font, FG, 14, 186);
         var openCodeStatus = MakeStatusLabel(14, 203, fontSt);
-        openCodeStatus.Text = "WSL terminal";
+        openCodeStatus.Text = "WSL | PS";
         openCodeStatus.ForeColor = Color.FromArgb(170, 170, 170);
         btnLaunchOpenCode = MakeBtn("Launch", fontBtn, 120, 26, 136, 186, OPENBG);
 
         var sep = new Label { BorderStyle = BorderStyle.Fixed3D, Size = new Size(296, 2), Location = new Point(12, 224) };
 
-        // Bottom row: Start All | Stop All | Reload All | ☰
+        // Bottom row: Start All | Stop All | Reload All | Settings
         btnAll       = MakeBtn("Start All",  fontBtn, 80, 28, 12,  232, Color.FromArgb(35, 110, 35));
         btnStop      = MakeBtn("Stop All",   fontBtn, 80, 28, 102, 232, Color.FromArgb(140, 35, 35));
         btnReloadAll = MakeBtn("Reload All", fontBtn, 86, 28, 192, 232, Color.FromArgb(130, 90, 0));
-        btnLogsGui   = MakeLogsBtn(282, 232, 28);
+        btnSettings  = MakeBtn("⚙", fontBtn, 28, 28, 282, 232, BTNBG);
+        btnSettings.AccessibleName = "Settings";
 
         Controls.AddRange(new Control[] {
             lblSwap, statusSwap, btnReloadSwap, btnLogsSwap, btnOpenSwap, btnSwap,
@@ -196,7 +203,7 @@ public class AIControlForm : Form
             lblComfy, statusComfy, btnReloadComfy, btnLogsComfy, btnOpenComfy, btnComfy,
             lblMcp, statusMcp, btnReloadMcp, btnLogsMcp, btnOpenMcp, btnMcp,
             lblOpenCode, openCodeStatus, btnLaunchOpenCode,
-            sep, btnAll, btnStop, btnLogsGui, btnReloadAll
+            sep, btnAll, btnStop, btnSettings, btnReloadAll
         });
 
         btnSwap.Click  += (s, e) => { reloadingSwap = false;  if (btnSwap.Text == "Start") DoStart("swap");   else DoStop("swap"); };
@@ -209,9 +216,10 @@ public class AIControlForm : Form
         btnOpenComfy.Click += (s, e) => Process.Start("http://localhost:8188");
         btnOpenMcp.Click += (s, e) => Process.Start("http://127.0.0.1:8790/");
         var launcherMenu = new ContextMenuStrip();
-        launcherMenu.Items.Add("OpenCode (WSL)", null, (s, e) => LaunchCodingAgent("OpenCode", null));
-        launcherMenu.Items.Add("Codex", null, (s, e) => LaunchCodingAgent("Codex", "codex"));
-        launcherMenu.Items.Add("Claude Code", null, (s, e) => LaunchCodingAgent("Claude Code", "claude"));
+        AddAgentLaunchItem(launcherMenu, "OpenCode", "opencode");
+        AddAgentLaunchItem(launcherMenu, "Hermes", "hermes");
+        AddAgentLaunchItem(launcherMenu, "Codex", "codex");
+        AddAgentLaunchItem(launcherMenu, "Claude Code", "claude");
         btnLaunchOpenCode.ContextMenuStrip = launcherMenu;
         btnLaunchOpenCode.Click += (s, e) => launcherMenu.Show(btnLaunchOpenCode, new Point(0, btnLaunchOpenCode.Height));
         btnReloadSwap.Click  += (s, e) => { reloadingSwap = true;  DoStop("swap");  DoStart("swap"); };
@@ -221,8 +229,11 @@ public class AIControlForm : Form
         btnAll.Click       += (s, e) => { DoStart("swap"); DoStart("web"); DoStart("comfy"); DoStart("mcp"); };
         btnStop.Click      += (s, e) => StopAllServices();
         var stopMenu = new ContextMenuStrip();
-        stopMenu.Items.Add("Stop All & Exit Manager", null, (s, e) => StopAndExit());
+        stopMenu.Items.Add("Stop All", null, (s, e) => StopAllServices());
+        stopMenu.Items.Add("Stop All && Exit Manager", null, (s, e) => StopAndExit());
         stopMenu.Items.Add("Stop All, Exit Manager + WSL", null, (s, e) => CheckBeforeWslShutdown());
+        stopMenu.Items.Add(new ToolStripSeparator());
+        stopMenu.Items.Add("Exit Manager", null, (s, e) => ExitManager());
         btnStop.ContextMenuStrip = stopMenu;
         btnReloadAll.Click += (s, e) => {
             reloadingSwap = true;  DoStop("swap");  DoStart("swap");
@@ -234,7 +245,7 @@ public class AIControlForm : Form
         btnLogsWeb.Click   += (s, e) => OpenWslLog(WEB_LOG_WSL,  WEB_LOG_WIN);
         btnLogsComfy.Click += (s, e) => OpenWinLog(COMFY_LOG_WIN);
         btnLogsMcp.Click   += (s, e) => OpenWslLog(MCP_LOG_WSL, MCP_LOG_WIN);
-        btnLogsGui.Click   += (s, e) => ShowGuiLog();
+        ConfigureSettingsMenu();
 
         timer = new System.Windows.Forms.Timer();
         timer.Interval = 3000;
@@ -315,7 +326,7 @@ public class AIControlForm : Form
             var label = new Label { Text = "API key (optional)", Location = new Point(12, 12),
                 Size = new Size(420, 20), ForeColor = FG };
             var keyBox = new TextBox { Location = new Point(12, 34), Size = new Size(430, 24),
-                UseSystemPasswordChar = true };
+                PasswordChar = '*' };
             var skipKey = new CheckBox { Text = "Continue without a key using local sign-in",
                 Location = new Point(12, 66), Size = new Size(420, 24), ForeColor = FG,
                 BackColor = BG, AutoSize = false };
@@ -326,13 +337,13 @@ public class AIControlForm : Form
             cancel.DialogResult = DialogResult.Cancel;
             Action updateSubmit = () => { submit.Enabled = keyBox.Text.Trim().Length > 0 || skipKey.Checked; };
             keyBox.TextChanged += (s, e) => updateSubmit();
-            skipKey.CheckedChanged += (s, e) => updateSubmit();
+            skipKey.CheckedChanged += (s, e) => { keyBox.Enabled = !skipKey.Checked; updateSubmit(); };
             updateSubmit();
             prompt.Controls.AddRange(new Control[] { label, keyBox, skipKey, submit, cancel });
             prompt.AcceptButton = submit;
             prompt.CancelButton = cancel;
             if (prompt.ShowDialog(this) != DialogResult.OK) return;
-            apiKey = keyBox.Text.Trim();
+            apiKey = skipKey.Checked ? "" : keyBox.Text.Trim();
             keyBox.Clear();
         }
 
@@ -363,8 +374,6 @@ public class AIControlForm : Form
                     p.BeginErrorReadLine();
                     p.StandardInput.WriteLine(apiKey);
                     p.StandardInput.Close();
-                    apiKey = null;
-                    p.WaitForExit();
                     p.WaitForExit();
                     exitCode = p.ExitCode;
                     lock (stdout) output = stdout.ToString();
@@ -372,6 +381,15 @@ public class AIControlForm : Form
                 }
             }
             catch (Exception ex) { error = ex.Message; }
+            finally
+            {
+                if (!string.IsNullOrEmpty(apiKey))
+                {
+                    output = output.Replace(apiKey, "[redacted]");
+                    error = error.Replace(apiKey, "[redacted]");
+                    apiKey = null;
+                }
+            }
 
             try
             {
@@ -659,6 +677,38 @@ public class AIControlForm : Form
         else if (btnReloadComfy.Angle != 0f) { btnReloadComfy.Angle = 0f; btnReloadComfy.Invalidate(); }
     }
 
+    static bool TestLlamaSwap(int port)
+    {
+        try
+        {
+            var request = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(
+                "http://127.0.0.1:" + port + "/running");
+            request.Proxy = null;
+            request.AllowAutoRedirect = false;
+            request.Timeout = 1200;
+            request.ReadWriteTimeout = 1200;
+            request.Accept = "application/json";
+            using (var response = (System.Net.HttpWebResponse)request.GetResponse())
+            {
+                if (response.StatusCode != System.Net.HttpStatusCode.OK ||
+                    string.IsNullOrEmpty(response.ContentType) ||
+                    !response.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                using (var reader = new StreamReader(response.GetResponseStream()))
+                {
+                    var serializer = new JavaScriptSerializer();
+                    var data = serializer.DeserializeObject(reader.ReadToEnd()) as Dictionary<string, object>;
+                    object running;
+                    return data != null && data.TryGetValue("running", out running) && running is object[];
+                }
+            }
+        }
+        catch (System.Net.WebException) { return false; }
+        catch (IOException) { return false; }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
     bool TestPort(int port)
     {
         try {
@@ -693,7 +743,7 @@ public class AIControlForm : Form
         checkingPorts = true;
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            bool s = TestPort(8080), w = TestPort(3000), c = TestPort(8188), m = TestPort(8787);
+            bool s = TestLlamaSwap(8080), w = TestPort(3000), c = TestPort(8188), m = TestPort(8787);
             try
             {
                 BeginInvoke((MethodInvoker)delegate
@@ -786,34 +836,138 @@ public class AIControlForm : Form
         return null;
     }
 
-    static ProcessStartInfo NativeCliStartInfo(string executable, string project, bool codex)
+    readonly Dictionary<string, string> agentHosts = new Dictionary<string, string>();
+
+    static string AgentSettingsPath
     {
-        bool script = !Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase);
-        string arguments = codex ? " --no-daemon" : "";
+        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LocalAI", "coding-agents.json"); }
+    }
+
+    string AgentHost(string command)
+    {
+        string host;
+        if (agentHosts.TryGetValue(command, out host) && (host == "PowerShell" || host == "WSL"))
+            return host;
+        return (command == "opencode" || command == "hermes") ? "WSL" : "PowerShell";
+    }
+
+    void AddAgentLaunchItem(ContextMenuStrip menu, string label, string command)
+    {
+        var item = menu.Items.Add(label, null, (s, e) => LaunchCodingAgent(label, command));
+        menu.Opening += (s, e) => item.Text = label + " (" + (AgentHost(command) == "WSL" ? "WSL" : "PS") + ")";
+    }
+
+    void ConfigureSettingsMenu()
+    {
+        try
+        {
+            if (File.Exists(AgentSettingsPath))
+            {
+                var saved = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(
+                    File.ReadAllText(AgentSettingsPath));
+                if (saved != null)
+                    foreach (var choice in saved) agentHosts[choice.Key] = choice.Value;
+            }
+        }
+        catch (Exception ex) { GUILog("Could not load coding agent settings: " + ex.Message); }
+
+        var menu = new ContextMenuStrip();
+        var agents = new ToolStripMenuItem("Coding agents");
+        AddAgentHostMenu(agents, "OpenCode", "opencode");
+        AddAgentHostMenu(agents, "Hermes", "hermes");
+        AddAgentHostMenu(agents, "Codex", "codex");
+        AddAgentHostMenu(agents, "Claude Code", "claude");
+        var logs = new ToolStripMenuItem("Open logs");
+        logs.DropDownItems.Add("Manager", null, (s, e) => ShowGuiLog());
+        logs.DropDownItems.Add("llama-swap", null, (s, e) => OpenWslLog(SWAP_LOG_WSL, SWAP_LOG_WIN));
+        logs.DropDownItems.Add("Open WebUI", null, (s, e) => OpenWslLog(WEB_LOG_WSL, WEB_LOG_WIN));
+        logs.DropDownItems.Add("ComfyUI", null, (s, e) => OpenWinLog(COMFY_LOG_WIN));
+        logs.DropDownItems.Add("MCP", null, (s, e) => OpenWslLog(MCP_LOG_WSL, MCP_LOG_WIN));
+        logs.DropDownItems.Add("MCP configurator", null, (s, e) => OpenWslLog(
+            "/tmp/mcp-configurator.log", Path.Combine(Path.GetTempPath(), "mcp-configurator.log")));
+        menu.Items.Add(agents);
+        menu.Items.Add(logs);
+        btnSettings.ContextMenuStrip = menu;
+        btnSettings.Click += (s, e) => menu.Show(btnSettings, new Point(0, btnSettings.Height));
+    }
+
+    void AddAgentHostMenu(ToolStripMenuItem parent, string label, string command)
+    {
+        var agent = new ToolStripMenuItem(label);
+        foreach (string host in new[] { "PowerShell", "WSL" })
+        {
+            string selectedHost = host;
+            var choice = new ToolStripMenuItem(selectedHost);
+            choice.Click += (s, e) =>
+            {
+                var next = new Dictionary<string, string>(agentHosts);
+                next[command] = selectedHost;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(AgentSettingsPath));
+                    File.WriteAllText(AgentSettingsPath, new JavaScriptSerializer().Serialize(next));
+                    agentHosts[command] = selectedHost;
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ex.Message, "Could not save agent settings",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            };
+            agent.DropDownItems.Add(choice);
+        }
+        agent.DropDownOpening += (s, e) =>
+        {
+            foreach (ToolStripMenuItem choice in agent.DropDownItems)
+                choice.Checked = choice.Text == AgentHost(command);
+        };
+        parent.DropDownItems.Add(agent);
+    }
+
+    static ProcessStartInfo PowerShellCliStartInfo(string executable, string project, bool codex)
+    {
+        string script = "& '" + executable.Replace("'", "''") + "'" + (codex ? " --no-daemon" : "");
+        string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var info = new ProcessStartInfo {
-            FileName = script ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : executable,
-            Arguments = script ? "/d /v:off /k \"\"" + executable + "\"" + arguments + "\"" : arguments.TrimStart(),
+            FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            Arguments = "-NoLogo -NoExit -EncodedCommand " + encoded,
             WorkingDirectory = project,
-            UseShellExecute = !codex
+            UseShellExecute = false
         };
         if (codex && string.Equals(info.EnvironmentVariables["TERM"], "dumb", StringComparison.OrdinalIgnoreCase))
             info.EnvironmentVariables.Remove("TERM");
         return info;
     }
 
-    void LaunchCodingAgent(string agent, string nativeCommand)
+    ProcessStartInfo WslCliStartInfo(string command, string project)
     {
-        string nativeExe = nativeCommand == null ? null : FindInstalledCli(nativeCommand);
-        if (nativeCommand != null && nativeExe == null)
+        string executable = command == "opencode" ? settings.OpenCodeWslExecutable
+            : command == "hermes" ? settings.HermesWslExecutable : command;
+        string distro = string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ";
+        const string shell = "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$PATH\"; exec \"$1\"";
+        return new ProcessStartInfo {
+            FileName = "wsl.exe",
+            Arguments = distro + "--cd " + QuoteArg(project) + " --exec bash -lc " +
+                QuoteArg(shell) + " ai-control " + QuoteArg(executable),
+            UseShellExecute = true
+        };
+    }
+
+    void LaunchCodingAgent(string agent, string command)
+    {
+        bool useWsl = AgentHost(command) == "WSL";
+        string nativeExe = useWsl ? null : FindInstalledCli(command);
+        if (!useWsl && nativeExe == null)
         {
-            MessageBox.Show(this, "Install " + agent + " for Windows and add its CLI to PATH, then reopen AI Control.",
+            MessageBox.Show(this, "Install " + agent + " for Windows or pick WSL in Settings → Coding agents.",
                 "CLI not found", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         string selectedPath = null;
         using (var picker = new Form())
         {
-            picker.Text = agent + " project";
+            picker.Text = agent + " Project - (" + (useWsl ? "WSL" : "PS") + ")";
             picker.ClientSize = new Size(640, 390);
             picker.FormBorderStyle = FormBorderStyle.FixedDialog;
             picker.MaximizeBox = false;
@@ -934,13 +1088,8 @@ public class AIControlForm : Form
         }
         try
         {
-            if (nativeExe != null) Process.Start(NativeCliStartInfo(nativeExe, selectedPath, nativeCommand == "codex"));
-            else Process.Start(new ProcessStartInfo {
-                FileName = "wsl.exe",
-                Arguments = (string.IsNullOrWhiteSpace(settings.WslDistro) ? "" : "-d " + QuoteArg(settings.WslDistro) + " ") +
-                    "--cd " + QuoteArg(selectedPath) + " --exec " + QuoteArg(settings.OpenCodeWslExecutable),
-                UseShellExecute = true
-            });
+            Process.Start(useWsl ? WslCliStartInfo(command, selectedPath)
+                : PowerShellCliStartInfo(nativeExe, selectedPath, command == "codex"));
             SaveRecentOpenCodeFolder(selectedPath);
             GUILog(agent + " launched for " + selectedPath);
         }
@@ -1128,10 +1277,10 @@ public class AIControlForm : Form
         {
             var until = DateTime.UtcNow.AddSeconds(12);
             while (DateTime.UtcNow < until &&
-                (TestPort(8080) || TestPort(3000) || TestPort(8188) || TestPort(8787) || TestPort(8790)))
+                (TestLlamaSwap(8080) || TestPort(3000) || TestPort(8188) || TestPort(8787) || TestPort(8790)))
                 Thread.Sleep(300);
 
-            bool stillRunning = TestPort(8080) || TestPort(3000) || TestPort(8188) ||
+            bool stillRunning = TestLlamaSwap(8080) || TestPort(3000) || TestPort(8188) ||
                 TestPort(8787) || TestPort(8790);
             try
             {
@@ -1183,6 +1332,13 @@ public class AIControlForm : Form
         });
     }
 
+    void ExitManager()
+    {
+        exitForReal = true;
+        tray.Visible = false;
+        Close();
+    }
+
     void SetupTray()
     {
         tray = new NotifyIcon();
@@ -1196,7 +1352,7 @@ public class AIControlForm : Form
         cm.Items.Add("Show",        null, (s, e) => ShowFront());
         cm.Items.Add("Start All",   null, (s, e) => { DoStart("swap"); DoStart("web"); DoStart("comfy"); DoStart("mcp"); });
         cm.Items.Add("Stop All",    null, (s, e) => StopAllServices());
-        cm.Items.Add("Exit", null, (s, e) => { exitForReal = true; tray.Visible = false; Close(); });
+        cm.Items.Add("Exit", null, (s, e) => ExitManager());
         tray.ContextMenuStrip = cm;
 
         tray.DoubleClick += (s, e) => ShowFront();
