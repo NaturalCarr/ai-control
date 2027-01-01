@@ -977,6 +977,47 @@ public class AIControlForm : Form
         menu.Opening += (s, e) => item.Text = label + " (" + (AgentHost(command) == "WSL" ? "WSL" : "PS") + ")";
     }
 
+    static string BrowserModePath
+    {
+        get { return Path.Combine(Path.GetDirectoryName(AgentSettingsPath),"browser-mode.txt"); }
+    }
+
+    ToolStripMenuItem BrowserSettings()
+    {
+        var menu = new ToolStripMenuItem("Headless browser");
+        foreach (var name in new[]{"Isolated","Persistent"})
+        {
+            string mode = name;
+            var item = new ToolStripMenuItem(mode);
+            item.Click += (s,e) => {
+                if (mode == "Persistent" && MessageBox.Show(this,
+                    "Each app keeps its own cookies and site data across sessions. Anyone with access to that app's browser tools can use its saved logins. Switching back to Isolated keeps the saved profiles on disk.\n\nEnable persistent browsing?",
+                    "Headless browser",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(BrowserModePath));
+                    var temp = BrowserModePath + "." + Guid.NewGuid().ToString("N");
+                    File.WriteAllText(temp,mode);
+                    if (File.Exists(BrowserModePath)) File.Replace(temp,BrowserModePath,null);
+                    else File.Move(temp,BrowserModePath);
+                    GUILog("Headless browser mode: " + mode);
+                }
+                catch (Exception ex) { MessageBox.Show(this,ex.Message,"Browser settings"); }
+            };
+            menu.DropDownItems.Add(item);
+        }
+        menu.DropDownOpening += (s,e) => {
+            string selected = "Isolated";
+            try { if (File.Exists(BrowserModePath) && File.ReadAllText(BrowserModePath).Trim()=="Persistent") selected="Persistent"; }
+            catch (IOException) { selected=""; }
+            catch (UnauthorizedAccessException) { selected=""; }
+            foreach (ToolStripMenuItem item in menu.DropDownItems) item.Checked = item.Text == selected;
+        };
+        return menu;
+    }
+
+
+
     void ConfigureSettingsMenu()
     {
         try
@@ -1007,6 +1048,7 @@ public class AIControlForm : Form
             "/tmp/mcp-configurator.log", Path.Combine(Path.GetTempPath(), "mcp-configurator.log")));
         menu.Items.Add(agents);
         menu.Items.Add(logs);
+        menu.Items.Add(BrowserSettings());
         menu.Items.Add("Agent startup…", null, (s,e) => ShowStartup());
         try { startup = StartupConfig.Load(StartupPath); }
         catch (Exception) { GUILog("Could not load agent-startup.json. Automatic startup disabled."); }

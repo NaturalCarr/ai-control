@@ -13,6 +13,18 @@ AI Control is a small Windows desktop manager for a local AI stack. It gives you
 
 The manager is a Windows Forms application. llama-swap and Open WebUI run under WSL2; ComfyUI runs natively on Windows.
 
+## Optional headless browser
+
+Give OpenCode, Hermes and Open WebUI a dedicated Chromium browser in WSL.
+Choose **Settings → Headless browser → Isolated** for temporary sessions
+or **Persistent** to keep site data across launches. Each client has its own
+profile. Existing browser sessions switch on their next browser call.
+
+Follow the [Playwright setup guide](scripts/browser/README.md) in the ZIP or
+source checkout. The EXE alone only saves the preference. The optional installer
+needs Linux Node.js 22, npm and Python 3.10+ and prints client configuration
+examples without modifying your existing tool servers.
+
 ## Current model set
 
 The example configuration includes:
